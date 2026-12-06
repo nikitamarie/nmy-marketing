@@ -151,11 +151,11 @@ export async function combineBeforeAfter(before, after, { durBefore, durAfter, a
     `[0:v]trim=0:${tb},setpts=PTS-STARTPTS,${fit}[b0]`, '[b0][2:v]overlay=0:0[b1]',
     `[1:v]trim=0:${ta},setpts=PTS-STARTPTS,${fit}[a0]`, '[a0][3:v]overlay=0:0[a1]',
     withText
-      ? `[b1][a1]xfade=transition=fade:duration=${fade}:offset=${(tb - fade).toFixed(2)},format=yuv420p[x];[4:v]format=rgba,fade=in:st=0.2:d=0.5:alpha=1,fade=out:st=3.6:d=0.5:alpha=1[ov];[x][ov]overlay=0:0:eof_action=pass,format=yuv420p[v]`
+      ? `[b1][a1]xfade=transition=fade:duration=${fade}:offset=${(tb - fade).toFixed(2)},format=yuv420p[x];[4:v]format=rgba,fade=in:st=0.2:d=0.5:alpha=1[ov];[x][ov]overlay=0:0:shortest=1,format=yuv420p[v]`
       : `[b1][a1]xfade=transition=fade:duration=${fade}:offset=${(tb - fade).toFixed(2)},format=yuv420p[v]`,
   ].join(';');
   onStatus('Vorher → Nachher wird erstellt …');
-  const code = await ff.exec(['-i', 'b.in', '-i', 'a.in', '-i', 'tb.png', '-i', 'ta.png', ...(withText ? ['-loop', '1', '-t', '4.2', '-i', 'ov.png'] : []), '-filter_complex', filter, '-map', '[v]',
+  const code = await ff.exec(['-i', 'b.in', '-i', 'a.in', '-i', 'tb.png', '-i', 'ta.png', ...(withText ? ['-loop', '1', '-i', 'ov.png'] : []), '-filter_complex', filter, '-map', '[v]',
     '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '21', '-pix_fmt', 'yuv420p', '-an', '-movflags', '+faststart', 'ba.mp4']);
   ff.off('progress', onProg);
   for (const f of ['b.in', 'a.in', 'tb.png', 'ta.png', 'ov.png']) await ff.deleteFile(f).catch(() => {});
@@ -199,27 +199,30 @@ export async function overlayPng(text, label = '') {
   return new Uint8Array(await blob.arrayBuffer());
 }
 
-/** Einzelvideo: ins Reel-Format bringen, Hook-Text einblenden, Originalton entfernen (optional Musik) */
-export async function videoWithText(file, { text, label = '', duration = null, music = null } = {}, onStatus = () => {}) {
-  if (!String(text || '').trim()) return muteVideo(file, onStatus, { music, duration });
+/** Einzelvideo: ins Reel-Format bringen, Text über die ganze Länge einblenden, Originalton entfernen (optional Musik / Originalton behalten) */
+export async function videoWithText(file, { text, label = '', duration = null, music = null, keepAudio = false } = {}, onStatus = () => {}) {
+  if (!String(text || '').trim()) return keepAudio ? file : muteVideo(file, onStatus, { music, duration });
   onStatus('Videowerkzeug wird geladen …');
   const ff = await load();
   const d = Math.min(Number(duration) || 15, 90);
+  const flip = await upsideDown(file); // auf dem Kopf gefilmt → drehen
   await ff.writeFile('s.in', await fetchFile(file));
   await ff.writeFile('ov.png', await overlayPng(text, label));
   const onProg = ({ time }) => { if (time > 0) onStatus(`Schrift wird eingefügt … ${Math.min(99, Math.round((time / 1e6 / d) * 100))} %`); };
   ff.on('progress', onProg);
-  const filter = `[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,format=yuv420p[v0];` +
-    `[1:v]format=rgba,fade=in:st=0.2:d=0.5:alpha=1,fade=out:st=3.6:d=0.5:alpha=1[ov];[v0][ov]overlay=0:0:eof_action=pass,format=yuv420p[v]`;
+  // Text bleibt das ganze Reel über stehen (wer später einsteigt, sieht ihn auch)
+  const filter = `[0:v]${flip ? 'hflip,vflip,' : ''}scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,format=yuv420p[v0];` +
+    `[1:v]format=rgba,fade=in:st=0.2:d=0.5:alpha=1[ov];[v0][ov]overlay=0:0:shortest=1,format=yuv420p[v]`;
   onStatus('Schrift wird eingefügt …');
-  const code = await ff.exec(['-i', 's.in', '-loop', '1', '-t', '4.2', '-i', 'ov.png', '-filter_complex', filter, '-map', '[v]', '-t', String(d),
-    '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '21', '-pix_fmt', 'yuv420p', '-an', '-movflags', '+faststart', 'tx.mp4']);
+  const audio = keepAudio ? ['-map', '0:a?', '-c:a', 'aac', '-b:a', '160k'] : ['-an'];
+  const code = await ff.exec(['-i', 's.in', '-loop', '1', '-i', 'ov.png', '-filter_complex', filter, '-map', '[v]', ...audio, '-t', String(d),
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '21', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', 'tx.mp4']);
   ff.off('progress', onProg);
   await ff.deleteFile('s.in').catch(() => {}); await ff.deleteFile('ov.png').catch(() => {});
   if (code !== 0) throw new Error('Schrift konnte nicht eingefügt werden');
   const data = await ff.readFile('tx.mp4'); await ff.deleteFile('tx.mp4').catch(() => {});
   let out = new File([data.slice()], 'video-mit-text.mp4', { type: 'video/mp4' });
-  if (music) out = await muteVideo(out, onStatus, { music, duration: d });
+  if (music && !keepAudio) out = await muteVideo(out, onStatus, { music, duration: d });
   return out;
 }
 

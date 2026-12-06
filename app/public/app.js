@@ -265,7 +265,8 @@ async function viewUpload() {
     } catch (e) { slot.querySelector('.h.busy')?.remove(); toast('Foto konnte nicht gelesen werden: ' + e.message); }
     check();
   };
-  const vtext = () => $('#vtext').value.trim();
+  // Reels immer mit Text: ohne eigene Eingabe der erste Hook der Behandlung
+  const vtext = () => $('#vtext').value.trim() || ((HOOKS[state.treatment] || [])[0] || TREATMENTS[state.treatment] || 'NMY Cosmetics').replace(/_/g, '');
   const renderHooks = () => {
     const hs = HOOKS[state.treatment] || [];
     $('#hookchips').innerHTML = hs.map(h => `<button class="chip" data-h="${esc(h)}">${esc(h.replace(/_/g, ''))}</button>`).join('');
@@ -487,6 +488,7 @@ async function viewAktion() {
         <div class="chips" id="a_music">${[{ id: 'original', name: 'Originalton behalten' }, ...MUSIC, { id: 'trend', name: 'Trend-Sound in Instagram' }, { id: '', name: 'Ohne Ton' }].map(t => `<button class="chip" data-t="${t.id}" aria-pressed="${t.id === 'trend'}">${t.name}</button>`).join('')}</div>
         <label class="check" id="a_origbox" hidden><input type="checkbox" id="a_orig"><span><b>Ton ist sauber:</b> Im Video ist nur eigener Ton (z. B. meine Stimme) oder Musik, für die ich eine Lizenz habe – kein Radio, kein Spotify, keine fremden Songs.</span></label>
         <p class="muted small" id="a_trendinfo" style="margin-top:8px">Trend-Sound heißt: Du bekommst an jedem Tag eine Nachricht und postest selbst mit einem Tipp. Für tägliche Stories lieber NMY-Musik oder ohne Musik – dann läuft alles automatisch.</p>
+        <label class="field" style="margin-top:10px"><span>Text im Video (immer eingeblendet)</span><input type="text" id="a_vtext" maxlength="80" placeholder="leer = Name der Aktion"></label>
         <video id="a_vprev" controls playsinline style="width:100%;max-height:420px;border-radius:12px;background:#000;margin-top:10px" hidden></video></div>
     </div>
     <div id="a_textbox" hidden>
@@ -605,6 +607,10 @@ async function viewAktion() {
       if (st.content !== 'text') {
         const set = await post('/api/sets', { treatment: 'aktion', note: $('#a_title').value, consent: true });
         if (st.content === 'video') {
+          // Text immer einblenden (über die ganze Länge)
+          const vt = ($('#a_vtext').value || $('#a_title').value).trim();
+          const music = st.music && st.music !== 'trend' && st.music !== 'original' ? st.music : null;
+          st.media.blob = await videoWithText(st.file.f, { text: vt, duration: st.file.duration, music, keepAudio: st.music === 'original' }, t => setP(0.05, t));
           const r = await uploadVideo(set.id, st.media.blob, st.media.duration, st.media.original ? 'original' : 'auto', p => setP(p * 0.9, `Video wird hochgeladen … ${Math.round(p * 100)} %`));
           media_id = r.id;
         } else {
