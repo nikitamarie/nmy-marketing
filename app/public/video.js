@@ -150,7 +150,7 @@ export async function combineBeforeAfter(before, after, { durBefore, durAfter, a
   ].join(';');
   onStatus('Vorher → Nachher wird erstellt …');
   const code = await ff.exec(['-i', 'b.in', '-i', 'a.in', '-i', 'tb.png', '-i', 'ta.png', ...(withText ? ['-loop', '1', '-i', 'ov.png'] : []), '-filter_complex', filter, '-map', '[v]',
-    '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '21', '-pix_fmt', 'yuv420p', '-an', '-movflags', '+faststart', 'ba.mp4']);
+    '-c:v', 'libx264', '-preset', 'superfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-an', '-movflags', '+faststart', 'ba.mp4']);
   ff.off('progress', onProg);
   for (const f of ['b.in', 'a.in', 'tb.png', 'ta.png', 'ov.png']) await ff.deleteFile(f).catch(() => {});
   if (code !== 0) throw new Error('Vorher/Nachher-Video konnte nicht erstellt werden');
@@ -209,7 +209,7 @@ export async function videoWithText(file, { text, label = '', duration = null, m
   onStatus('Schrift wird eingefügt …');
   const audio = keepAudio ? ['-map', '0:a?', '-c:a', 'aac', '-b:a', '160k'] : ['-an'];
   const code = await ff.exec(['-i', 's.in', '-loop', '1', '-i', 'ov.png', '-filter_complex', filter, '-map', '[v]', ...audio, '-t', String(d),
-    '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '21', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', 'tx.mp4']);
+    '-c:v', 'libx264', '-preset', 'superfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', 'tx.mp4']);
   ff.off('progress', onProg);
   await ff.deleteFile('s.in').catch(() => {}); await ff.deleteFile('ov.png').catch(() => {});
   if (code !== 0) throw new Error('Schrift konnte nicht eingefügt werden');

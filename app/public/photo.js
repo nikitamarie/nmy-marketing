@@ -1,8 +1,8 @@
 // Lichtkorrektur im Browser (gleicher Ablauf wie photo/lichtkorrektur.py):
 // Weißabgleich, einheitliche Helligkeit, sanfter Kontrast, warmer Brand-Ton. Keine Retusche.
-// Ergebnis: JPEG, längste Kante max. 1600 px, ohne Metadaten (kein GPS).
+// Ergebnis: JPEG, längste Kante max. 2400 px (bearbeitet) bzw. 3000 px (Original), ohne Metadaten (kein GPS).
 import { retouch, uprightCanvas } from './retouch.js';
-const TARGET_MEDIAN = 0.56, WB_STRENGTH = 0.55, VIBRANCE = 1.08, WARM = [1.022, 1.0, 0.972], CONTRAST = 0.18, MAX_EDGE = 1600;
+const TARGET_MEDIAN = 0.56, WB_STRENGTH = 0.55, VIBRANCE = 1.08, WARM = [1.022, 1.0, 0.972], CONTRAST = 0.18, MAX_EDGE = 2400;
 
 const toLin = v => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
 const toSrgb = v => { v = Math.min(1, Math.max(0, v)); return v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055; };
@@ -54,7 +54,7 @@ function buildLut(gain, gamma, warm) {
 
 export async function correctPhoto(file, { treatment, smooth = true, edit = true } = {}) {
   const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  const scale = Math.min(1, (edit ? MAX_EDGE : 2160) / Math.max(bmp.width, bmp.height));
+  const scale = Math.min(1, (edit ? MAX_EDGE : 3000) / Math.max(bmp.width, bmp.height));
   const w = Math.round(bmp.width * scale), h = Math.round(bmp.height * scale);
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
@@ -83,6 +83,6 @@ export async function correctPhoto(file, { treatment, smooth = true, edit = true
   ctx.putImageData(img, 0, 0);
   let info = { smoothed: false, face: false };
   try { info = await retouch(canvas, { treatment, smooth }); } catch (e) { console.warn('Retusche übersprungen:', e); }
-  const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.92));
+  const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.95));
   return { blob, width: w, height: h, preview: URL.createObjectURL(blob), ...info };
 }

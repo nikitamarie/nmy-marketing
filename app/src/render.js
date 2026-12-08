@@ -4,6 +4,8 @@ import { buildSlideDocs, SIZES } from '../../shared/slides.mjs';
 import { arrayBufferToBase64 } from './util.js';
 
 const IMAGE_FIELDS = ['before', 'after', 'image'];
+// Feed-Beiträge 1440×1800 (größte Breite, die Instagram annimmt → schärfer), Stories/Reel-Startbilder 1080×1920 (Instagram-Standard)
+export const RENDER_SCALE = { post: 4 / 3, story: 1 };
 
 async function loadImages(env, job) {
   const refs = new Set();
@@ -44,14 +46,14 @@ export async function renderPending(env, limit = 4) {
       try {
         const job = JSON.parse(post.job_json);
         const [w, h] = SIZES[job.format || 'post'];
-        await page.setViewport({ width: w, height: h, deviceScaleFactor: 1 });
+        await page.setViewport({ width: w, height: h, deviceScaleFactor: RENDER_SCALE[job.format || 'post'] || 1 });
         const docs = buildSlideDocs(job, await loadImages(env, job));
         const keys = [];
         const ver = Date.now().toString(36);
         for (const [i, html] of docs.entries()) {
           await page.setContent(html, { waitUntil: 'load' });
           await page.evaluate(() => document.fonts.ready);
-          const buf = await page.screenshot({ type: 'jpeg', quality: 94 });
+          const buf = await page.screenshot({ type: 'jpeg', quality: 97 });
           const key = `posts/${post.id}/${ver}-${String(i + 1).padStart(2, '0')}.jpg`; // neuer Name je Erstellung → kein veraltetes Bild aus dem Zwischenspeicher
           await env.MEDIA.put(key, buf, { httpMetadata: { contentType: 'image/jpeg' } });
           keys.push(key);
