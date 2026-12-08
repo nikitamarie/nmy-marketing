@@ -2,7 +2,7 @@
 // Weißabgleich, einheitliche Helligkeit, sanfter Kontrast, warmer Brand-Ton. Keine Retusche.
 // Ergebnis: JPEG, längste Kante max. 2400 px (bearbeitet) bzw. 3000 px (Original), ohne Metadaten (kein GPS).
 import { retouch, uprightCanvas } from './retouch.js';
-const TARGET_MEDIAN = 0.56, WB_STRENGTH = 0.55, VIBRANCE = 1.08, WARM = [1.022, 1.0, 0.972], CONTRAST = 0.18, MAX_EDGE = 2400;
+const TARGET_MEDIAN = 0.56, WB_STRENGTH = 0.55, VIBRANCE = 1.08, WARM = [1.022, 1.0, 0.972], CONTRAST = 0.18, MAX_EDGE = 2400, LOW_DETAIL = 0.75;
 
 const toLin = v => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
 const toSrgb = v => { v = Math.min(1, Math.max(0, v)); return v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055; };
@@ -52,6 +52,20 @@ function buildLut(gain, gamma, warm) {
   return lut;
 }
 
+/** Wie viel echte Bilddetails hat das Foto in Instagram-Größe? Niedrig = unscharf, zu klein oder stark komprimiert (WhatsApp, Screenshot). */
+export function detailScore(src) {
+  const W = src.width, H = src.height, S = 600;
+  const sw = Math.min(W, H, S * Math.min(W, H) / 1080); // Ausschnitt aus der Bildmitte in Darstellungsgröße (kurze Kante 1080 px)
+  const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; return [c, x]; };
+  const [a, ca] = mk(S, S); ca.drawImage(src, (W - sw) / 2, (H - sw) / 2, sw, sw, 0, 0, S, S);
+  const [b, cb] = mk(S / 2, S / 2); cb.drawImage(a, 0, 0, S / 2, S / 2);
+  const [, cc] = mk(S, S); cc.drawImage(b, 0, 0, S, S);
+  const A = ca.getImageData(0, 0, S, S).data, B = cc.getImageData(0, 0, S, S).data;
+  let sum = 0;
+  for (let i = 0; i < A.length; i += 4) sum += Math.abs(0.299 * (A[i] - B[i]) + 0.587 * (A[i + 1] - B[i + 1]) + 0.114 * (A[i + 2] - B[i + 2]));
+  return sum / (S * S);
+}
+
 export async function correctPhoto(file, { treatment, smooth = true, edit = true } = {}) {
   const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
   const scale = Math.min(1, (edit ? MAX_EDGE : 3000) / Math.max(bmp.width, bmp.height));
@@ -64,10 +78,12 @@ export async function correctPhoto(file, { treatment, smooth = true, edit = true
   bmp.close?.();
   // Kopfüber aufgenommene Fotos automatisch aufrecht drehen
   { const up = await uprightCanvas(canvas); if (up !== canvas) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(up, 0, 0); } }
+  let detail = 99; try { detail = detailScore(canvas); } catch { /* ohne Prüfung */ }
+  const lowQuality = Math.min(w, h) < 900 || detail < LOW_DETAIL;
   if (!edit) {
     // Unbearbeitet: nur verkleinern und neu speichern (entfernt Standort-/Kameradaten), Farben bleiben exakt
     const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.95));
-    return { blob, width: w, height: h, preview: URL.createObjectURL(blob), smoothed: false, face: false, original: true };
+    return { blob, width: w, height: h, preview: URL.createObjectURL(blob), smoothed: false, face: false, original: true, lowQuality, detail };
   }
   const img = ctx.getImageData(0, 0, w, h);
   const d = img.data;
@@ -84,5 +100,5 @@ export async function correctPhoto(file, { treatment, smooth = true, edit = true
   let info = { smoothed: false, face: false };
   try { info = await retouch(canvas, { treatment, smooth }); } catch (e) { console.warn('Retusche übersprungen:', e); }
   const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.95));
-  return { blob, width: w, height: h, preview: URL.createObjectURL(blob), ...info };
+  return { blob, width: w, height: h, preview: URL.createObjectURL(blob), ...info, lowQuality, detail };
 }

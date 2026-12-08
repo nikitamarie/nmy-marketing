@@ -267,6 +267,8 @@ async function viewUpload() {
       slot.querySelector('.h.busy')?.remove();
       const what = out.original ? 'unbearbeitet' : out.smoothed ? 'Profi-Look' : out.face || !state.smooth || state.treatment === 'microneedling' || role.startsWith('studio') ? 'Licht & Schärfe' : 'Licht & Schärfe · kein Gesicht erkannt';
       slot.insertAdjacentHTML('beforeend', `<img src="${out.preview}" alt=""><span class="tag">${slot.querySelector('.t').textContent} · ${what}</span>`);
+      // Ergebnisfotos: grobe/komprimierte Fotos sofort melden (würden auf Instagram verpixelt aussehen)
+      if (out.lowQuality && !own) toast('Achtung: Dieses Foto ist unscharf oder stark komprimiert (z. B. aus WhatsApp, Instagram oder ein Screenshot) und würde auf Instagram verpixelt aussehen. Bitte das Original aus deiner Fotos-App wählen.', 9000);
     } catch (e) { slot.querySelector('.h.busy')?.remove(); toast('Foto konnte nicht gelesen werden: ' + e.message); }
     check();
   };
