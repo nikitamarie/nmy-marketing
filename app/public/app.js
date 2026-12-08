@@ -1,6 +1,11 @@
 import { correctPhoto } from './photo.js';
 import { muteVideo, combineBeforeAfter, videoWithText, frameFromVideo, TRACKS } from './video.js';
 
+// Fehler vom Handy an die App melden (nur Fehlertext, keine Bilder/Daten) – damit Probleme nachvollziehbar sind
+function logError(msg) { try { fetch('/api/clientlog', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ msg: String(msg).slice(0, 400), ua: navigator.userAgent.slice(0, 160) }) }).catch(() => {}); } catch {} }
+addEventListener('error', e => logError('error: ' + (e.message || '') + ' @' + (e.filename || '').split('/').pop() + ':' + (e.lineno || '')));
+addEventListener('unhandledrejection', e => logError('promise: ' + (e.reason?.message || e.reason)));
+
 
 const $ = (s, el = document) => el.querySelector(s);
 const view = $('#view');
@@ -230,7 +235,7 @@ async function viewUpload() {
       <p class="muted small" id="trendinfo" hidden style="margin-top:8px">Du bekommst zur Sendezeit eine Nachricht, öffnest das Video mit einem Tipp in Instagram und wählst dort den Sound. <b>Abmahnsicher:</b> Sounds aus der Meta Sound Collection bzw. ruhige Instrumentals ohne bekannten Interpreten. <b>Nicht:</b> bekannte Chart-Hits oder „Originalton“ anderer Accounts.</p>
       <audio id="preview" controls preload="none" style="width:100%;margin-top:10px"></audio>
       <p class="label" style="margin-top:14px">Text im Video</p>
-      <p class="muted small" style="margin:4px 0 8px">Wird in den ersten Sekunden ein- und ausgeblendet. Leer lassen = ohne Schrift.</p>
+      <p class="muted small" style="margin:4px 0 8px">Steht das ganze Reel über im Video – in deiner NMY-Schrift. Wähle einen Vorschlag oder schreib deinen eigenen.</p>
       <div class="chips" id="hookchips"></div>
       <input type="text" id="vtext" maxlength="80" style="margin-top:8px" placeholder="z. B. Frische Lippen – ohne Lippenstift.">
       <button class="btn sm" id="vtextapply" style="margin-top:8px">Text ins Video übernehmen</button>
@@ -267,20 +272,36 @@ async function viewUpload() {
   };
   // Reels immer mit Text: ohne eigene Eingabe der erste Hook der Behandlung
   const vtext = () => $('#vtext').value.trim() || ((HOOKS[state.treatment] || [])[0] || TREATMENTS[state.treatment] || 'NMY Cosmetics').replace(/_/g, '');
-  const renderHooks = () => {
-    const hs = HOOKS[state.treatment] || [];
-    $('#hookchips').innerHTML = hs.map(h => `<button class="chip" data-h="${esc(h)}">${esc(h.replace(/_/g, ''))}</button>`).join('');
-    if (!$('#vtext').dataset.touched) $('#vtext').value = (hs[0] || '').replace(/_/g, '');
+  // Vorschläge: jeweils 4, zuletzt genutzte stehen hinten – „Andere Vorschläge“ blättert weiter
+  let hookPage = 0;
+  const renderHooks = (next = false) => {
+    const all = HOOKS[state.treatment] || [];
+    hookPage = next ? hookPage + 1 : 0;
+    const start = all.length ? (hookPage * 4) % all.length : 0;
+    const hs = [...all.slice(start), ...all.slice(0, start)].slice(0, 4);
+    $('#hookchips').innerHTML = hs.map(h => `<button class="chip" data-h="${esc(h)}">${esc(h.replace(/_/g, ''))}</button>`).join('') +
+      (all.length > 4 ? '<button class="chip" data-more="1">↻ Andere Vorschläge</button>' : '');
+    if (!$('#vtext').dataset.touched && !next) $('#vtext').value = (hs[0] || '').replace(/_/g, '');
   };
   renderHooks();
-  $('#hookchips').onclick = e => { const b = e.target.closest('[data-h]'); if (!b) return; $('#vtext').value = b.dataset.h.replace(/_/g, ''); $('#vtext').dataset.touched = '1'; };
+  $('#hookchips').onclick = e => {
+    if (e.target.closest('[data-more]')) return renderHooks(true);
+    const b = e.target.closest('[data-h]'); if (!b) return; $('#vtext').value = b.dataset.h.replace(/_/g, ''); $('#vtext').dataset.touched = '1';
+  };
   $('#vtext').oninput = () => ($('#vtext').dataset.touched = '1');
   const processVideo = async () => {
     if (state.files.video?.ba) { toast('Es wird das Vorher/Nachher-Reel verwendet.', 4000); return; }
     const { f, duration, secs, tag } = state.videoOriginal;
     const music = state.music && state.music !== 'trend' ? state.music : null;
     $('#go').disabled = true;
-    const muted = await videoWithText(f, { text: vtext(), label: TREATMENTS[state.treatment], duration, music }, t => { tag.textContent = t; });
+    let muted;
+    try { muted = await videoWithText(f, { text: vtext(), label: TREATMENTS[state.treatment], duration, music }, t => { tag.textContent = t; }); }
+    catch (e) {
+      // Text einfügen klappt auf diesem Handy gerade nicht → Video trotzdem (ohne Ton) hochladbar machen
+      logError('videoWithText: ' + (e?.message || e));
+      toast('Der Text konnte nicht ins Video eingefügt werden – das Video wird ohne Text vorbereitet.', 7000);
+      muted = await muteVideo(f, t => { tag.textContent = t; }, { music, duration });
+    }
     state.files.video = { file: muted, video: true, duration, muted: true };
     tag.textContent = `Video${secs} · ${music ? 'Musik „' + TRACKS.find(t => t.id === music).name + '“' : state.music === 'trend' ? 'Trend-Sound in Instagram' : 'ohne Ton'} ✓`;
     const vp = $('#vprev'); if (vp.src) URL.revokeObjectURL(vp.src); vp.src = URL.createObjectURL(muted); vp.hidden = false;
@@ -391,7 +412,7 @@ async function viewUpload() {
         try {
           await processVideo();
         } catch (e) {
-          console.warn(e);
+          console.warn(e); logError('processVideo: ' + (e?.message || e));
           // Ohne automatische Stummschaltung nur nach ausdrücklicher Bestätigung
           state.files[role] = { file: f, video: true, duration, muted: false };
           tag.textContent = `Video${secs} · Ton nicht entfernt`;

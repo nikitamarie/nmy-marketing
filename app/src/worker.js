@@ -10,7 +10,7 @@ import { bioPageV2, bioImage } from './biopage.js';
 import { bioPageV3 } from './biopage3.js';
 import siteHtml from './gen/site.html'; // gebaut aus site/ (npm run build), Vorschau unter /b/neu
 import { ingestBookings, pullNotifications, addBooking, deleteBooking, stats, runAnalysis, runTrends, runFilmIdeas } from './analytics.js';
-import { TREATMENTS } from './brand.js';
+import { TREATMENTS, VIDEO_HOOKS } from './brand.js';
 import { appsScript } from './appsscript.js';
 import { serveStatic } from './static.js';
 import { createAktion, listAktionen, endAktion, suggest as suggestAktion } from './aktionen.js';
@@ -106,10 +106,25 @@ async function api(request, env, ctx, url) {
   if (!(await isAuthed(request, env))) return err('Bitte anmelden', 401);
 
   if (p === '/api/logout') return logout();
+  if (p === '/api/clientlog' && m === 'POST') {
+    const b = await request.json().catch(() => ({}));
+    let list = []; try { list = JSON.parse(await getSetting(env, 'client_errors', '[]')); } catch { list = []; }
+    list.unshift({ at: new Date().toISOString(), msg: String(b.msg || '').slice(0, 400), ua: String(b.ua || '').slice(0, 160) });
+    await setSetting(env, 'client_errors', JSON.stringify(list.slice(0, 30)));
+    return json({ ok: true });
+  }
   if (p === '/api/password' && m === 'POST') return changePassword(request, env);
   if (p === '/api/me') {
     if ((await getSetting(env, 'origin')) !== url.origin) await setSetting(env, 'origin', url.origin); // für Cron-Jobs
-    return json({ ok: true, treatments: Object.fromEntries(Object.entries(TREATMENTS).map(([k, t]) => [k, t.label])), hooks: Object.fromEntries(Object.entries(TREATMENTS).map(([k, t]) => [k, t.hooks])) });
+    let used = []; try { used = JSON.parse(await getSetting(env, 'video_texts_used', '[]')); } catch { used = []; }
+    const norm = h => h.replace(/_/g, '').trim().toLowerCase();
+    const mix = list => list.map(h => [Math.random(), h]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+    const hooksFor = k => {
+      const all = [...new Map([...(VIDEO_HOOKS[k] || []), ...(TREATMENTS[k].hooks || [])].map(h => [norm(h), h])).values()];
+      const fresh = all.filter(h => !used.includes(norm(h))), old = all.filter(h => used.includes(norm(h)));
+      return [...mix(fresh), ...old.sort((a, b) => used.indexOf(norm(b)) - used.indexOf(norm(a)))];
+    };
+    return json({ ok: true, treatments: Object.fromEntries(Object.entries(TREATMENTS).map(([k, t]) => [k, t.label])), hooks: Object.fromEntries(Object.keys(TREATMENTS).map(k => [k, hooksFor(k)])) });
   }
 
   if (p === '/api/sets' && m === 'POST') return createSet(request, env);
@@ -118,6 +133,11 @@ async function api(request, env, ctx, url) {
   if ((r = p.match(/^\/api\/sets\/([\w-]+)\/planen$/)) && m === 'POST') {
     const opts = await request.json().catch(() => ({}));
     const created = await planFromSet(env, r[1], { manual: !!opts.manual, coverText: String(opts.coverText || '').slice(0, 90), ba: !!opts.ba });
+    if (opts.coverText) { // genutzten Video-Text merken → nächstes Mal andere Vorschläge zuerst
+      let used = []; try { used = JSON.parse(await getSetting(env, 'video_texts_used', '[]')); } catch { used = []; }
+      const t = String(opts.coverText).replace(/_/g, '').trim().toLowerCase();
+      await setSetting(env, 'video_texts_used', JSON.stringify([t, ...used.filter(x => x !== t)].slice(0, 40)));
+    }
     ctx.waitUntil(renderPending(env, 4).catch(e => console.log('render', e.message)));
     ctx.waitUntil(improveCaptions(env, 3).catch(e => console.log('captions', e.message)));
     return json({ created });

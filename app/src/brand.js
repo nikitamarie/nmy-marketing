@@ -13,7 +13,7 @@ export const TREATMENTS = {
     factNote: 'Hauttyp, Pflege und Sonne beeinflussen die Haltbarkeit – in der Beratung erkläre ich dir, was bei dir realistisch ist.',
     hooks: [
       'Natürlich statt _gemalt._',
-      'Nie wieder Brauen nachzeichnen.',
+      'Brauen, die _morgens schon da sind._',
       'Weich, pudrig, _passend zu dir._',
       'Sehen Powder Brows künstlich aus?',
       'Morgens fertig – _ohne Stift._',
@@ -388,3 +388,12 @@ export const STUDIO_TEMPLATES = [
   { hook: 'Ein Ort zum _Wohlfühlen._', sub: 'Gut erreichbar aus Hamburg-Harburg und dem Umland.', extra: ['Alles _frisch vorbereitet._', 'Ruhe statt _Durchlauf._'] },
   { hook: 'Wo deine _Brauen_ entstehen.', sub: 'Mein Homestudio in Seevetal.', extra: ['Präzision braucht _gutes Licht._', 'Sauber bis ins _Detail._'] },
 ];
+
+// Text im Video: großer Vorschlags-Pool (ehrlich, ruhig, ohne Versprechen). Zuletzt genutzte rücken nach hinten.
+export const VIDEO_HOOKS = {
+  'powder-brows': ['Deine Härchen bleiben.', 'Direkt danach – ungefiltert.', 'Weich statt Balken.', 'Vorgezeichnet. Freigegeben. Gestochen.', 'Erst die Form, dann die Farbe.', 'So sieht frisch gestochen aus.', 'Brauen, die zu dir passen.', 'Kein Stift. Kein Nachmalen.', 'Zart vorne, definiert hinten.', 'Dein Gesicht gibt die Form vor.', 'Sieht man, dass es gemacht ist?', 'Ehrlich: So sieht Tag 1 aus.'],
+  'lip-blush': ['Mehr Farbe, weniger Lippenstift.', 'Frisch gestochen – ungefiltert.', 'Farbe, die zu deinem Hautton passt.', 'Sanfte Kontur statt harter Linie.', 'Tag 1: kräftiger, als es bleibt.', 'Deine Lippen – nur frischer.', 'Aquarell-Look, ganz natürlich.', 'Erst Farbe wählen, dann starten.', 'Blasse Lippen? Muss nicht sein.'],
+  'lashlifting': ['Deine Wimpern – mit Schwung.', 'Ohne Kleber. Ohne Extensions.', 'Wacher Blick am Morgen.', 'Eine Stunde. Wochenlang Schwung.', 'Nur deine eigenen Wimpern.', 'Schwung statt Wimpernzange.', 'Wach aussehen – ganz natürlich.'],
+  'browlifting': ['Fluffige Brauen – ganz ohne Farbe.', 'Geordnet statt widerspenstig.', 'Deine Härchen, neu sortiert.', 'Voller wirkende Brauen – natürlich.'],
+  'microneedling': ['Zeit für deine Haut.', 'Ein frischer Teint – Schritt für Schritt.', 'Ruhige Behandlung, frischer Look.'],
+};

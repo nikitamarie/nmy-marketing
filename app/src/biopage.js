@@ -7,7 +7,7 @@ import { REVIEWS } from './brand.js';
 const esc = (s = '') => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 const TREATMENTS = [
-  { id: 'powder-brows', name: 'Powder Brows', alt: 'Ombre Brows', text: 'Weiche, pudrige Augenbrauen – von ganz natürlich bis etwas definierter. Nie wieder nachzeichnen.', meta: ['ca. 1,5–2,5 Std.', 'hält ca. 2–5 Jahre'] },
+  { id: 'powder-brows', name: 'Powder Brows', alt: 'Ombre Brows', text: 'Weiche, pudrige Augenbrauen – von ganz natürlich bis etwas definierter. Kein tägliches Nachzeichnen am Morgen.', meta: ['ca. 1,5–2,5 Std.', 'hält ca. 2–5 Jahre'] },
   { id: 'lip-blush', name: 'Lip Blush', alt: 'Aquarell Lips', text: 'Frische Farbe und eine klarere Kontur – ohne Lippenstift-Look. Gleicht blasse Bereiche sanft aus.', meta: ['ca. 2–2,5 Std.', 'hält ca. 1–3 Jahre'] },
   { id: 'lashlifting', name: 'Lashlifting', alt: 'Wimpernlifting', text: 'Natürlicher Schwung für deine eigenen Wimpern – offener Blick ohne Extensions.', meta: ['ca. 50–60 Min.', 'hält ca. 4–6 Wochen'] },
 ];

@@ -10,31 +10,22 @@ function load() {
   if (!ffPromise) {
     ffPromise = (async () => {
       const ff = new FFmpeg();
-      await ff.load({
-        coreURL: await toBlobURL(`${CORE}/ffmpeg-core.js`, 'text/javascript'),
-        wasmURL: await toBlobURL(`${CORE}/ffmpeg-core.wasm`, 'application/wasm'),
-      });
+      // Videowerkzeug (ca. 30 MB) – bei sehr langsamem Netz nach 90 Sek. abbrechen statt endlos zu laden
+      await withTimeout((async () => {
+        await ff.load({
+          coreURL: await toBlobURL(`${CORE}/ffmpeg-core.js`, 'text/javascript'),
+          wasmURL: await toBlobURL(`${CORE}/ffmpeg-core.wasm`, 'application/wasm'),
+        });
+        return true;
+      })(), 90000, false).then(ok => { if (!ok) throw new Error('Videowerkzeug lädt nicht (Internet langsam?) – bitte im WLAN erneut versuchen'); });
       return ff;
     })().catch(e => { ffPromise = null; throw e; });
   }
   return ffPromise;
 }
 
-/** Prüft zwei Einzelbilder: liegt ein Gesicht auf dem Kopf? (gleiche Erkennung wie bei Fotos) */
-async function upsideDown(file) {
-  try {
-    const { uprightCanvas } = await import('./retouch.js');
-    for (const t of [1, 2.5]) {
-      const blob = await frameFromVideo(file, t);
-      if (!blob) continue;
-      const img = await createImageBitmap(blob);
-      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
-      c.getContext('2d').drawImage(img, 0, 0);
-      if (await uprightCanvas(c) !== c) return true;
-    }
-  } catch { /* Erkennung nicht verfügbar → Video unverändert lassen */ }
-  return false;
-}
+// Zeitlimit: hängt ein Schritt auf dem Handy, geht es mit dem Ersatzwert weiter (nie endlos „lädt …“)
+const withTimeout = (p, ms, fallback) => Promise.race([p, new Promise(r => setTimeout(() => r(fallback), ms))]);
 
 export const TRACKS = [
   { id: 'ruhe', name: 'Ruhe' }, { id: 'seide', name: 'Seide' }, { id: 'morgenlicht', name: 'Morgenlicht' }, { id: 'glow', name: 'Glow' },
@@ -59,12 +50,8 @@ export async function muteVideo(file, onStatus = () => {}, { music = null, durat
   await ff.exec(['-hide_banner', '-i', input]).catch(() => {});
   const hevc = /Video:\s*hevc/i.test(info);
   info = '';
-  // Auf dem Kopf gefilmt (Kamera an der Kopfseite der Liege)? Dann um 180° drehen – sonst verlustfreie Stream-Kopie.
-  const flip = await upsideDown(file);
-  if (flip) onStatus('Video wird gedreht …');
-  const code = flip
-    ? await ff.exec(['-i', input, '-map', '0:v:0', '-vf', 'hflip,vflip', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-pix_fmt', 'yuv420p', '-an', '-movflags', '+faststart', 'out.mp4'])
-    : await ff.exec(['-i', input, '-map', '0:v:0', '-c:v', 'copy', ...(hevc ? ['-tag:v', 'hvc1'] : []), '-an', '-movflags', '+faststart', 'out.mp4']);
+  // Verlustfreie Stream-Kopie (Video bleibt, wie es ist – nur ohne Ton)
+  const code = await ff.exec(['-i', input, '-map', '0:v:0', '-c:v', 'copy', ...(hevc ? ['-tag:v', 'hvc1'] : []), '-an', '-movflags', '+faststart', 'out.mp4']);
   ff.off('log', onLog);
   if (code !== 0) throw new Error('Ton konnte nicht entfernt werden');
   let data = await ff.readFile('out.mp4');
@@ -103,7 +90,14 @@ async function loadLogo() {
   if (!logoImg) logoImg = new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = '/logo-light.png'; });
   return logoImg;
 }
-async function loadFonts() { await Promise.all([document.fonts.load(`400 80px ${HEAD_FONT}`), document.fonts.load(`400 30px ${TEXT_FONT}`)]).catch(() => {}); }
+// NMY-Schriften fest laden (nicht von der Seite abhängig) – sonst würde der Browser eine Ersatzschrift ins Video schreiben
+let fontsReady = null;
+function loadFonts() {
+  if (!fontsReady) fontsReady = Promise.all([['Archivo Black', '/fonts/archivo-black.woff2', '400'], ['Arimo', '/fonts/arimo.woff2', '400'], ['Arimo', '/fonts/arimo-bold.woff2', '700']]
+    .map(async ([fam, url, weight]) => { try { const f = new FontFace(fam, `url(${url})`, { weight }); await f.load(); document.fonts.add(f); } catch { /* Ersatzschrift */ } }))
+    .then(() => Promise.all([document.fonts.load(`400 80px ${HEAD_FONT}`), document.fonts.load(`400 30px ${TEXT_FONT}`)]).catch(() => {}));
+  return fontsReady;
+}
 function pillPath(g, x, y, w, h) { const r = h / 2; g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 async function drawLogo(g) {
   const logo = await loadLogo(); if (!logo) return;
@@ -205,13 +199,12 @@ export async function videoWithText(file, { text, label = '', duration = null, m
   onStatus('Videowerkzeug wird geladen …');
   const ff = await load();
   const d = Math.min(Number(duration) || 15, 90);
-  const flip = await upsideDown(file); // auf dem Kopf gefilmt → drehen
   await ff.writeFile('s.in', await fetchFile(file));
   await ff.writeFile('ov.png', await overlayPng(text, label));
   const onProg = ({ time }) => { if (time > 0) onStatus(`Schrift wird eingefügt … ${Math.min(99, Math.round((time / 1e6 / d) * 100))} %`); };
   ff.on('progress', onProg);
   // Text bleibt das ganze Reel über stehen (wer später einsteigt, sieht ihn auch)
-  const filter = `[0:v]${flip ? 'hflip,vflip,' : ''}scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,format=yuv420p[v0];` +
+  const filter = `[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,format=yuv420p[v0];` +
     `[1:v]format=rgba,fade=in:st=0.2:d=0.5:alpha=1[ov];[v0][ov]overlay=0:0:shortest=1,format=yuv420p[v]`;
   onStatus('Schrift wird eingefügt …');
   const audio = keepAudio ? ['-map', '0:a?', '-c:a', 'aac', '-b:a', '160k'] : ['-an'];
@@ -227,24 +220,33 @@ export async function videoWithText(file, { text, label = '', duration = null, m
 }
 
 /** Standbild aus einem Video (für das Startbild), als JPEG */
-export async function frameFromVideo(file, atSec = 1) {
+export async function frameFromVideo(file, atSec = 1, { maxEdge = 0 } = {}) {
   const v = document.createElement('video');
-  v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = URL.createObjectURL(file);
-  await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error('Video nicht lesbar')); setTimeout(res, 8000); });
-  const d = v.duration || 2;
-  const c = document.createElement('canvas'); c.width = v.videoWidth || 1080; c.height = v.videoHeight || 1920;
-  const ctx = c.getContext('2d', { willReadFrequently: true });
-  // Mehrere Zeitpunkte probieren: schwarze Bilder (noch nicht dekodiert / Abblende) werden übersprungen
-  for (const at of [atSec, atSec + 0.8, d / 2, d * 0.7]) {
-    const t = Math.min(Math.max(0.1, at), Math.max(0.1, d - 0.2));
-    await new Promise(res => { v.onseeked = res; v.currentTime = t; setTimeout(res, 5000); });
-    await new Promise(res => (v.requestVideoFrameCallback ? v.requestVideoFrameCallback(() => res()) : setTimeout(res, 150)) && setTimeout(res, 600));
-    ctx.drawImage(v, 0, 0, c.width, c.height);
-    const px = ctx.getImageData(0, 0, c.width, c.height).data;
-    let sum = 0, n = 0;
-    for (let i = 0; i < px.length; i += 4 * 997) { sum += px[i] + px[i + 1] + px[i + 2]; n++; }
-    if (sum / (n * 3) > 14) break;
+  const url = URL.createObjectURL(file);
+  v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
+  try {
+    await withTimeout(new Promise(res => { v.onloadeddata = res; v.onerror = res; }), 8000);
+    const d = v.duration || 2;
+    const W = v.videoWidth || 1080, H = v.videoHeight || 1920;
+    const k = maxEdge ? Math.min(1, maxEdge / Math.max(W, H)) : 1; // kleineres Bild spart Speicher auf dem iPhone
+    const c = document.createElement('canvas'); c.width = Math.round(W * k); c.height = Math.round(H * k);
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    // Mehrere Zeitpunkte probieren: schwarze Bilder (noch nicht dekodiert / Abblende) werden übersprungen
+    for (const at of [atSec, atSec + 0.8, d / 2, d * 0.7]) {
+      const t = Math.min(Math.max(0.1, at), Math.max(0.1, d - 0.2));
+      await withTimeout(new Promise(res => { v.onseeked = res; v.currentTime = t; }), 5000);
+      if (v.requestVideoFrameCallback) await withTimeout(new Promise(res => v.requestVideoFrameCallback(() => res())), 600);
+      else await new Promise(res => setTimeout(res, 150));
+      ctx.drawImage(v, 0, 0, c.width, c.height);
+      const sm = document.createElement('canvas'); sm.width = 48; sm.height = 48; // Helligkeit an Miniatur prüfen
+      const sc = sm.getContext('2d'); sc.drawImage(c, 0, 0, 48, 48);
+      const px = sc.getImageData(0, 0, 48, 48).data;
+      let sum = 0; for (let i = 0; i < px.length; i += 4) sum += px[i] + px[i + 1] + px[i + 2];
+      if (sum / (px.length / 4 * 3) > 14) break;
+    }
+    return await withTimeout(new Promise(r => c.toBlob(r, 'image/jpeg', 0.92)), 8000, null);
+  } finally {
+    // Video-Dekoder sofort freigeben (iPhone hat nur wenige)
+    v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url);
   }
-  URL.revokeObjectURL(v.src);
-  return new Promise(r => c.toBlob(r, 'image/jpeg', 0.92));
 }
