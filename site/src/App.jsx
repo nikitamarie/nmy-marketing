@@ -57,7 +57,7 @@ export default function App() {
       ScrollTrigger.batch('.reveal', { start: 'top 90%', once: true, onEnter: els => gsap.to(els, { autoAlpha: 1, y: 0, duration: 0.9, ease: 'power3.out', stagger: 0.08, overwrite: true }) });
       // Ergebnis-Bild öffnet sich beim Scrollen von gerahmt zu voller Breite
       gsap.fromTo('.zoom-frame', { clipPath: 'inset(5% 7% 5% 7% round 16px)' }, { clipPath: 'inset(0% 0% 0% 0% round 16px)', ease: 'none', scrollTrigger: { trigger: '.zoom-frame', start: 'top 85%', end: 'center 45%', scrub: 0.6 } });
-      gsap.fromTo('.zoom-img', { scale: 1.18 }, { scale: 1, ease: 'none', scrollTrigger: { trigger: '.zoom-frame', start: 'top 85%', end: 'bottom 30%', scrub: 0.6 } });
+      // (kein Zoom aufs Foto: Hochskalieren macht echte Ergebnisse auf dem iPhone unscharf)
       // Leichte Tiefe in Behandlungs- und Porträtbildern
       gsap.utils.toArray('.parallax').forEach(f => gsap.fromTo(f.querySelector('.parallax-img'), { yPercent: -6 }, { yPercent: 6, ease: 'none', scrollTrigger: { trigger: f, start: 'top bottom', end: 'bottom top', scrub: true } }));
       // Heilungs-Zeitstrahl zeichnet sich beim Scrollen

@@ -31,7 +31,7 @@ export const IMAGES = {
   TREATMENT_BROWS: { src: '/b/bild/h_b_brow1', alt: 'Powder Brows – Ergebnis', pos: '50% 40%' },
 
   // TREATMENT_LIPS: Nahaufnahme Lip Blush bei Tageslicht, natürliche Farbe, entspannte Lippen.
-  TREATMENT_LIPS: { src: '/b/bild/b_lip5', alt: 'Lip Blush – Ergebnis', pos: '50% 50%' },
+  TREATMENT_LIPS: { src: '/b/bild/h_b_lip4', alt: 'Lip Blush – Ergebnis', pos: '50% 50%' },
 
   // TREATMENT_EYES: Lashlifting – Nahaufnahme offener Blick, Naturwimpern mit Schwung.
   TREATMENT_EYES: { src: null, alt: 'Lashlifting – Ergebnis', pos: '50% 50%' },
@@ -50,9 +50,10 @@ export const IMAGES = {
  */
 export const RESULTS = [
   // großes Bild oben, danach 2×2-Raster im Wechsel (Lippen · Brauen / Brauen · Lippen)
-  { src: '/b/bild/res_brow2', label: 'Powder Brows', stage: 'Echtes Ergebnis' },
-  { src: '/b/bild/res_lip_new', label: 'Lip Blush', stage: 'Echtes Ergebnis' },
   { src: '/b/bild/h_b_brow1', label: 'Powder Brows', stage: 'Direkt danach' },
+  { src: '/b/bild/b_lip3', label: 'Lip Blush', stage: 'Echtes Ergebnis' },
   { src: '/b/bild/res_brow3', label: 'Powder Brows', stage: 'Echtes Ergebnis' },
+  { src: '/b/bild/b_lip1', label: 'Lip Blush', stage: 'Echtes Ergebnis' },
   { src: '/b/bild/b_lip4', label: 'Lip Blush', stage: 'Direkt danach' },
+  // nicht mehr verwenden (im Original unscharf/komprimiert): res_brow2, res_lip_new, b_lip2
 ];
