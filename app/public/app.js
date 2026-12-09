@@ -151,7 +151,7 @@ async function viewHeute() {
 // ---------------- Erstellen ----------------
 async function viewNeu() {
   view.innerHTML = LOADING;
-  const s = await api('/api/stats');
+  const [s, tr] = await Promise.all([api('/api/stats'), api('/api/sprechreels').catch(() => ({ reels: [] }))]);
   const f = s.insights.find(i => i.kind === 'filmideen');
   const choice = (href, icon, t, d, main) => `<a class="choice${main ? ' main' : ''}" href="${href}"><span class="icw">${ico(icon)}</span><span class="tx"><b>${t}</b><span>${d}</span></span>${ico('chev')}</a>`;
   view.innerHTML = `
@@ -162,11 +162,53 @@ async function viewNeu() {
     ${choice('#hochladen?modus=eigen', 'person', 'Ich & Homestudio', 'Fotos von dir oder deinem Studio für einen persönlichen Beitrag.')}
     ${choice('#aktion', 'calendar', 'Eigene Aktion', 'Dein Bild, Video oder Text an festen Tagen – z. B. Black Friday.')}
     ${choice('#plan?scope=online', 'share', 'Beitrag in Story teilen', 'Einen deiner Instagram-Beiträge erneut in der Story zeigen.')}
+    ${secHead('Sprech-Reels <i>du vor der Kamera</i>')}
+    <p class="muted small" style="margin:-4px 0 10px">Fertige Skripte zum Einsprechen – Reels, in denen du selbst redest, bauen am meisten Vertrauen auf. Ca. 20–40 Sekunden, am Stück gefilmt.</p>
+    <div id="talk"></div>
+    <div class="row" style="gap:8px;margin-top:8px"><button class="btn sm" id="talkmore">↻ Andere Vorschläge</button></div>
+    <details class="card talkguide" style="margin-top:12px"><summary><b>So wirkt dein Sprech-Reel professionell</b></summary>
+      <ul class="small" style="margin:10px 0 0;padding-left:18px;line-height:1.55">
+        <li><b>Licht:</b> Gesicht zum Fenster, Tageslicht von vorn – kein Licht im Rücken.</li>
+        <li><b>Kamera:</b> Handy hochkant, Rückkamera (schärfer), auf Augenhöhe, Linse vorher abwischen.</li>
+        <li><b>Abstand:</b> Kopf bis Brust im Bild, oben etwas Luft – dort steht später der Text.</li>
+        <li><b>Ton:</b> Ruhiger Raum, Fenster zu, keine Musik im Hintergrund (Originalton bleibt erhalten).</li>
+        <li><b>Start:</b> Ab der ersten Sekunde sprechen – kein „Hallo, ich bin …“ vorweg. Der erste Satz ist der Hook.</li>
+        <li><b>Sprechen:</b> In die Linse schauen, nicht aufs Display. Lieber 3 Versuche – den besten hochladen.</li>
+        <li><b>Untertitel:</b> Beim Teilen in Instagram zusätzlich „Untertitel“ einschalten – viele schauen ohne Ton.</li>
+      </ul></details>
     ${secHead('Filmideen <i>diese Woche</i>')}
     <div class="card">${f
       ? `<p class="muted small">Reels bringen die meiste Reichweite. Einfach beim nächsten Termin filmen und hochladen.</p><pre class="ai" style="margin-top:8px">${esc(f.content)}</pre>`
-      : '<p class="muted small">Kommen jeden Montag automatisch (sobald der Gemini-Schlüssel eingetragen ist).</p>'}
+      : '<p class="muted small">Kommen jeden Dienstag automatisch (sobald der Gemini-Schlüssel eingetragen ist).</p>'}
       <button class="btn sm" id="fi" style="margin-top:10px">Neue Ideen</button></div>`;
+  // Sprech-Reels: 2 Skripte zeigen, „Andere Vorschläge“ blättert weiter
+  const reels = tr.reels || []; let at = 0;
+  const showTalk = () => {
+    const box = $('#talk'); if (!reels.length) { box.innerHTML = '<div class="card empty">Gerade keine Skripte verfügbar.</div>'; return; }
+    const pick = [0, 1].map(i => reels[(at + i) % reels.length]).filter((r, i, a) => a.indexOf(r) === i);
+    box.innerHTML = pick.map(r => `<details class="card talk" data-id="${r.id}">
+      <summary><span class="label">${esc(r.format)} · ${esc(r.treatment)}${r.done ? ' · <span class="up">gefilmt ✓</span>' : ''}</span>
+        <b class="tt">${esc(r.title)}</b><span class="hook">„${esc(r.hook)}“</span><span class="more small muted">Skript ansehen ›</span></summary>
+      <div class="sbody">
+        <p class="say first"><span class="k">1 · Hook – ab der ersten Sekunde</span>${esc(r.hook)}</p>
+        <span class="k" style="margin-top:14px">2 · Deine Punkte</span>
+        <ol class="script">${r.points.map(x => `<li>${esc(x)}</li>`).join('')}</ol>
+        <p class="say"><span class="k">3 · Abschluss</span>${esc(r.close)}</p></div>
+      <p class="small"><span class="k">Text im Video</span>${esc(r.text.replace(/_/g, ''))}</p>
+      <p class="small muted"><span class="k">Filmtipp</span>${esc(r.tip)}</p>
+      <div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap">
+        <a class="btn primary sm" href="#aktion?sprech=${r.id}">Video hochladen & einplanen</a>
+        <button class="btn sm" data-done="${r.done ? 0 : 1}">${r.done ? 'Doch nicht gefilmt' : 'Schon gefilmt ✓'}</button></div>
+    </details>`).join('');
+    box.querySelectorAll('[data-done]').forEach(b => (b.onclick = async () => {
+      const id = b.closest('.talk').dataset.id, on = b.dataset.done === '1';
+      await post('/api/sprechreels/' + id, { done: on });
+      const r = reels.find(x => x.id === id); r.done = on; toast(on ? 'Als gefilmt markiert – kommt erst später wieder.' : 'Wieder offen'); showTalk();
+    }));
+  };
+  try { sessionStorage.setItem('nmy_talk', JSON.stringify(reels)); } catch { /* egal */ }
+  showTalk();
+  $('#talkmore').onclick = () => { at = (at + 2) % Math.max(1, reels.length); showTalk(); };
   $('#fi').onclick = async () => { $('#fi').disabled = true; $('#fi').textContent = 'Einen Moment …'; try { await post('/api/filmideen'); route(); } catch (e) { toast(e.message, 6000); $('#fi').disabled = false; $('#fi').textContent = 'Neue Ideen'; } };
 }
 
@@ -558,6 +600,26 @@ async function viewAktion() {
   };
   chipGroup('a_kind', 'kind', sync); chipGroup('a_content', 'content', () => { st.media = null; st.file = null; sync(); }); chipGroup('a_repeat', 'repeat', sync);
   ['a_start', 'a_end', 'a_time'].forEach(i => ($('#' + i).onchange = sync));
+  // Aus einem Sprech-Reel-Skript: alles vorausfüllen (Reel, Originalton, Text, Caption, morgen 19 Uhr)
+  const talkId = new URLSearchParams(location.hash.split('?')[1]).get('sprech');
+  let talk = null;
+  if (talkId) {
+    try { talk = JSON.parse(sessionStorage.getItem('nmy_talk') || '[]').find(r => r.id === talkId); } catch { talk = null; }
+    if (!talk) talk = ((await api('/api/sprechreels')).reels || []).find(r => r.id === talkId) || null;
+  }
+  if (talk) {
+    const press = (id, v, attr = 'v') => view.querySelectorAll(`#${id} .chip`).forEach(c => c.setAttribute('aria-pressed', c.dataset[attr] === v));
+    Object.assign(st, { kind: 'reel', content: 'video', repeat: 'einmal', music: 'original' });
+    press('a_kind', 'reel'); press('a_content', 'video'); press('a_repeat', 'einmal'); press('a_music', 'original', 't');
+    $('#a_title').value = 'Sprech-Reel: ' + talk.title;
+    $('#a_vtext').value = talk.text.replace(/_/g, '');
+    $('#a_caption').value = talk.fullCaption;
+    const d = new Date(Date.now() + 864e5); $('#a_start').value = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+    $('#a_time').value = '19:00';
+    $('#a_trendinfo').hidden = true; $('#a_origbox').hidden = false;
+    $('#a_slot_h').textContent = 'dein Sprech-Video, hochkant';
+    view.querySelector('h1').insertAdjacentHTML('afterend', `<div class="card" style="margin:10px 0"><span class="label">Dein Skript</span><b style="display:block;margin:4px 0">„${esc(talk.hook)}“</b><ol class="small" style="margin:6px 0 0;padding-left:18px;line-height:1.5">${talk.points.map(x => `<li>${esc(x)}</li>`).join('')}</ol><p class="small" style="margin-top:6px"><i>Abschluss:</i> ${esc(talk.close)}</p><p class="muted small" style="margin-top:8px">Alles ist schon ausgefüllt: Reel, dein Originalton, Text im Video und Caption. Du wählst nur noch das Video und bestätigst unten.</p></div>`);
+  }
   sync();
 
   const slot = $('#a_file').closest('.slot');
@@ -633,7 +695,7 @@ async function viewAktion() {
           // Text immer einblenden (über die ganze Länge)
           const vt = ($('#a_vtext').value || $('#a_title').value).trim();
           const music = st.music && st.music !== 'trend' && st.music !== 'original' ? st.music : null;
-          st.media.blob = await videoWithText(st.file.f, { text: vt, duration: st.file.duration, music, keepAudio: st.music === 'original' }, t => setP(0.05, t));
+          st.media.blob = await videoWithText(st.file.f, { text: vt, duration: st.file.duration, music, keepAudio: st.music === 'original', top: !!talk }, t => setP(0.05, t));
           const r = await uploadVideo(set.id, st.media.blob, st.media.duration, st.media.original ? 'original' : 'auto', p => setP(p * 0.9, `Video wird hochgeladen … ${Math.round(p * 100)} %`));
           media_id = r.id;
         } else {
@@ -650,6 +712,7 @@ async function viewAktion() {
         start: $('#a_start').value, end: $('#a_end').value, time: $('#a_time').value, repeat: st.repeat,
       });
       setP(1, 'Fertig!');
+      if (talk) await post('/api/sprechreels/' + talk.id, { done: true }).catch(() => {});
       toast(`Aktion eingeplant: ${r.posts}× – du bekommst jeweils eine E-Mail, wenn es online ist.`, 5000);
       setTimeout(() => (location.hash = '#plan'), 900);
     } catch (e) { toast('Fehler: ' + e.message, 7000); btn.disabled = false; }

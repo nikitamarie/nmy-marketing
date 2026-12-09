@@ -1,4 +1,5 @@
 // NMY Marketing-App – Cloudflare Worker (API, Planung, Veröffentlichung, Auswertung)
+import { talkReelList } from './talkreels.js';
 import { json, err, getSetting, setSetting, getSettings, randomToken, berlinNow, fmtBerlin } from './util.js';
 import { isAuthed, login, logout, changePassword } from './auth.js';
 import { createSet, uploadPhoto, mpuStart, mpuPart, mpuComplete, deleteSet, listSets, serveFile, serveSigned, storageUsed, cleanup, STORAGE_LIMIT } from './media.js';
@@ -181,6 +182,17 @@ async function api(request, env, ctx, url) {
   if (p === '/api/analyse' && m === 'POST') return runAnalysis(env);
   if (p === '/api/trends' && m === 'POST') return runTrends(env);
   if (p === '/api/filmideen' && m === 'POST') return runFilmIdeas(env);
+  if (p === '/api/sprechreels' && m === 'GET') {
+    let done = []; try { done = JSON.parse(await getSetting(env, 'talk_reels_done', '[]')); } catch { done = []; }
+    return json({ reels: talkReelList(done) });
+  }
+  if ((r = p.match(/^\/api\/sprechreels\/([\w-]+)$/)) && m === 'POST') {
+    let done = []; try { done = JSON.parse(await getSetting(env, 'talk_reels_done', '[]')); } catch { done = []; }
+    const { done: on = true } = await request.json().catch(() => ({}));
+    done = done.filter(x => x !== r[1]); if (on) done.push(r[1]);
+    await setSetting(env, 'talk_reels_done', JSON.stringify(done.slice(-60)));
+    return json({ ok: true });
+  }
   if (p === '/api/instagram/sync' && m === 'POST') { const synced = await syncInsights(env); await syncAudience(env).catch(() => {}); return json({ synced }); }
 
   if (p === '/api/instagram') return igStatus(env);
@@ -251,7 +263,8 @@ export default {
     // einmal täglich um ca. 6 Uhr: Plan auffüllen, Kennzahlen holen, Token erneuern
     if (now.hh === 6 && now.mm < 15) {
       steps.push(['aufräumen', () => cleanup(env)], ['auffüllen', () => autofill(env)], ['kennzahlen', () => syncInsights(env)], ['zielgruppe', () => syncAudience(env)], ['token', () => refreshTokenIfNeeded(env)]);
-      if (now.dow === 1) steps.push(['trends', () => runTrends(env)], ['filmideen', () => runFilmIdeas(env)]);
+      if (now.dow === 1) steps.push(['trends', () => runTrends(env)]);
+      if (now.dow === 2) steps.push(['filmideen', () => runFilmIdeas(env)]); // eigener Tag: montags zu viele Anfragen in einem Durchlauf
       if (now.dow === 0) steps.push(['analyse', () => runAnalysis(env)]);
     }
     for (const [name, fn] of steps) {

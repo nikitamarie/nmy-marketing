@@ -238,3 +238,18 @@ h1 i, h2 i { font-style: normal; font-weight: 400; color: var(--ink); }
 input[type=text], input[type=password], input[type=number], input[type=date], input[type=time], textarea, select { border-width: 1px; background: #fff; }
 .tabs a.plus { background: var(--ink); }
 .login img { border-radius: 0 !important; width: 200px !important; }
+
+/* Sprech-Reels */
+details.talk > summary { list-style: none; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
+details.talk > summary::-webkit-details-marker { display: none; }
+details.talk .tt { font-family: var(--serif); font-size: 19px; line-height: 1.2; }
+details.talk .hook { font-size: 15px; line-height: 1.45; color: var(--soft); }
+details.talk .sbody { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+details.talk .say { margin: 0 0 12px; font-size: 15px; line-height: 1.5; }
+details.talk .say.first { font-weight: 600; }
+details.talk[open] .more { display: none; }
+details.talk .script { margin: 4px 0 12px; padding-left: 20px; line-height: 1.5; font-size: 15px; }
+details.talk .script li { margin: 0 0 8px; }
+details.talk .k, .talk .k { display: block; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--soft); margin-bottom: 2px; }
+details.talk > p { margin: 8px 0 0; }
+details.talkguide > summary { cursor: pointer; }

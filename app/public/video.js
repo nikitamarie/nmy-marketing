@@ -170,12 +170,13 @@ function wrapLines(g, text, maxW) {
 }
 
 /** Hook-Text als transparentes PNG (1080x1920), im oberen Drittel – innerhalb des Bereichs, den Instagram anzeigt */
-export async function overlayPng(text, label = '') {
+export async function overlayPng(text, label = '', { top = false } = {}) {
   await loadFonts();
   const c = document.createElement('canvas'); c.width = 1080; c.height = 1920;
   const g = c.getContext('2d');
   g.textAlign = 'left'; g.textBaseline = 'alphabetic';
-  let y = 520;
+  // top: Sprech-Reels – Text höher und kleiner, damit das Gesicht frei bleibt
+  let y = top ? 425 : 520;
   if (label) {
     g.font = `400 28px ${TEXT_FONT}`; g.letterSpacing = '2px';
     const t = label.toUpperCase(), w = g.measureText(t).width + 56;
@@ -184,9 +185,10 @@ export async function overlayPng(text, label = '') {
     g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(t, 92, y - 14); g.restore(); g.textBaseline = 'alphabetic'; y += 100;
   }
   g.letterSpacing = '-3px';
-  g.font = `400 92px ${HEAD_FONT}`; g.fillStyle = '#fff';
+  const fs = top ? 74 : 92;
+  g.font = `400 ${fs}px ${HEAD_FONT}`; g.fillStyle = '#fff';
   g.shadowColor = 'rgba(0,0,0,0.4)'; g.shadowBlur = 26; g.shadowOffsetY = 2;
-  for (const l of wrapLines(g, text, 950)) { g.fillText(l, 64, y); y += 96; }
+  for (const l of wrapLines(g, text, 950).slice(0, top ? 2 : 4)) { g.fillText(l, 64, y); y += fs + 4; }
   g.shadowColor = 'transparent'; g.letterSpacing = '0px';
   await drawLogo(g);
   const blob = await new Promise(r => c.toBlob(r, 'image/png'));
@@ -194,13 +196,13 @@ export async function overlayPng(text, label = '') {
 }
 
 /** Einzelvideo: ins Reel-Format bringen, Text über die ganze Länge einblenden, Originalton entfernen (optional Musik / Originalton behalten) */
-export async function videoWithText(file, { text, label = '', duration = null, music = null, keepAudio = false } = {}, onStatus = () => {}) {
+export async function videoWithText(file, { text, label = '', duration = null, music = null, keepAudio = false, top = false } = {}, onStatus = () => {}) {
   if (!String(text || '').trim()) return keepAudio ? file : muteVideo(file, onStatus, { music, duration });
   onStatus('Videowerkzeug wird geladen …');
   const ff = await load();
   const d = Math.min(Number(duration) || 15, 90);
   await ff.writeFile('s.in', await fetchFile(file));
-  await ff.writeFile('ov.png', await overlayPng(text, label));
+  await ff.writeFile('ov.png', await overlayPng(text, label, { top }));
   const onProg = ({ time }) => { if (time > 0) onStatus(`Schrift wird eingefügt … ${Math.min(99, Math.round((time / 1e6 / d) * 100))} %`); };
   ff.on('progress', onProg);
   // Text bleibt das ganze Reel über stehen (wer später einsteigt, sieht ihn auch)

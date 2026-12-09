@@ -1,0 +1,276 @@
+// Sprech-Reels: fertige Skripte, die Nikita in die Kamera spricht (20–40 Sek.).
+// Rechtlich: nur Fakten aus BRAND_FACTS/TREATMENTS, keine Heil- oder Ergebnisversprechen, keine Preise,
+// keine Herabsetzung anderer Studios/Methoden, Ort nur „Meckelfeld / Seevetal“, Ansprache immer „du“.
+// Aufbau: hook (erster Satz, sofort sprechen) · points (Kernaussagen) · close (Abschluss) ·
+// text (steht das ganze Reel über im Video) · caption (erste Zeile mit Ort/Keyword) · tip (Filmtipp).
+import { TREATMENTS, CTA_TEXT, hashtags } from './brand.js';
+
+export const TALK_REELS = [
+  {
+    id: 'b-3fragen', t: 'powder-brows', format: 'Tipps',
+    title: '3 Fragen vor Powder Brows',
+    hook: 'Bevor du dir Powder Brows machen lässt, stell diese drei Fragen.',
+    points: [
+      'Erstens: Wird mit Einweg-Nadelmodulen gearbeitet? Bei mir ist das immer so.',
+      'Zweitens: Wird die Form vorher vorgezeichnet – und darfst du mitentscheiden?',
+      'Drittens: Bekommst du eine Anleitung für die Heilung? Die ersten Wochen sind wichtig.',
+    ],
+    close: 'Speicher dir das Video für deine Beratung.',
+    text: '3 Fragen vor _Powder Brows_',
+    caption: 'Powder Brows in Seevetal bei Hamburg: 3 Fragen, die du vorher stellen solltest. Eine gute Beratung beantwortet sie dir, bevor überhaupt jemand zur Nadel greift.',
+    tip: 'Zähl mit den Fingern mit (1, 2, 3) – das hält Zuschauerinnen bis zum Ende.',
+  },
+  {
+    id: 'b-dunkler', t: 'powder-brows', format: 'Wissen',
+    title: 'Warum sie erst dunkler sind',
+    hook: 'Deine Brauen sind nach der Behandlung zu dunkel? Das ist am Anfang normal.',
+    points: [
+      'Frisch gestochen wirkt die Farbe kräftiger, als sie später ist.',
+      'Nach etwa sieben bis zehn Tagen ist die Haut oberflächlich verheilt.',
+      'Das Endergebnis siehst du nach ungefähr vier Wochen – vorher bitte nicht bewerten.',
+    ],
+    close: 'Und ganz wichtig: Krusten nicht abkratzen.',
+    text: 'Zu dunkel? _Das ist normal._',
+    caption: 'Powder Brows Heilung – was in den ersten 4 Wochen passiert. Häufige Frage aus meinem Studio in Meckelfeld / Seevetal: Warum sind die Brauen am Anfang so dunkel?',
+    tip: 'Ideal mit einem Frisch-gestochen-Foto in der Hand (nur mit Einwilligung der Kundin).',
+  },
+  {
+    id: 'b-unterschied', t: 'powder-brows', format: 'Erklärt',
+    title: 'Powder Brows vs. Microblading',
+    hook: 'Powder Brows oder Microblading – wo ist eigentlich der Unterschied?',
+    points: [
+      'Beim Microblading werden feine Härchenstriche gesetzt.',
+      'Powder Brows sind eine maschinelle Schattierung – ohne Schnitte, mit weichem, pudrigem Look.',
+      'Was besser zu dir passt, hängt von deiner Haut und deinem Wunsch ab. Powder Brows eignen sich auch für fettige, empfindliche oder reife Haut.',
+    ],
+    close: 'Ich arbeite mit Powder Brows – und berate dich ehrlich, ob das für dich passt.',
+    text: 'Powder Brows oder _Microblading?_',
+    caption: 'Powder Brows oder Microblading? Der Unterschied einfach erklärt – von deiner PMU-Artistin in Seevetal bei Hamburg-Harburg.',
+    tip: 'Ruhig erklären, keine andere Methode schlechtreden – das wirkt kompetent und ist rechtlich sauber.',
+  },
+  {
+    id: 'b-ersttermin', t: 'powder-brows', format: 'Ablauf',
+    title: 'So läuft dein erster Termin',
+    hook: 'So läuft dein erster Termin bei mir ab – Schritt für Schritt.',
+    points: [
+      'Wir sprechen über dein Zielbild: Form, Farbe, Intensität.',
+      'Dann zeichne ich die Brauen vor – passend zu deinem Gesicht.',
+      'Ich fange erst an, wenn du sagst: „Ja, genau so.“',
+      'Danach bekommst du eine Anleitung für die Nachpflege mit nach Hause.',
+    ],
+    close: 'Wenn du Fragen hast, schreib mir einfach per WhatsApp.',
+    text: 'Dein erster Termin – _so läuft er ab_',
+    caption: 'Dein erster Powder-Brows-Termin in meinem Homestudio in Meckelfeld / Seevetal – so läuft er ab. Keine Überraschungen, du entscheidest bei jedem Schritt mit.',
+    tip: 'Im Studio filmen, die Liege im Hintergrund – so sieht man gleich, wo der Termin stattfindet.',
+  },
+  {
+    id: 'b-niemals', t: 'powder-brows', format: 'Persönlich',
+    title: 'Was ich nie mache',
+    hook: 'Eine Sache mache ich bei Augenbrauen nie.',
+    points: [
+      'Ich fange nie an, bevor du die Vorzeichnung gesehen hast.',
+      'Du schaust in den Spiegel, wir korrigieren, bis es passt.',
+      'Erst wenn du sagst „Ja, genau so“, geht es los.',
+    ],
+    close: 'Es sind deine Brauen – du entscheidest.',
+    text: 'Das mache ich _nie._',
+    caption: 'Bei Powder Brows in meinem Studio in Seevetal starte ich erst, wenn du „Ja, genau so“ sagst. Deine Brauen, deine Entscheidung.',
+    tip: 'Erste Sekunde direkt in die Linse schauen, kurze Pause nach dem ersten Satz – macht neugierig.',
+  },
+  {
+    id: 'b-permanent', t: 'powder-brows', format: 'Mythos',
+    title: 'Mythos: Permanent heißt für immer',
+    hook: 'Permanent Make-up hält für immer? Nein – und das ist auch gut so.',
+    points: [
+      'Das Pigment verblasst mit der Zeit langsam.',
+      'Bei Powder Brows sind es meist zwei bis fünf Jahre – je nach Haut, Pflege und Sonne.',
+      'Eine Auffrischung ist oft nach zwölf bis vierundzwanzig Monaten sinnvoll.',
+    ],
+    close: 'So kann sich deine Form mit dir verändern.',
+    text: 'Permanent = _für immer?_',
+    caption: 'Hält Permanent Make-up für immer? Ehrliche Antwort aus meinem PMU-Studio in Seevetal bei Hamburg.',
+    tip: 'Mit Kopfschütteln beim „Nein“ starten – ein klares Signal im ersten Moment.',
+  },
+  {
+    id: 'b-nachpflege', t: 'powder-brows', format: 'Tipps',
+    title: 'Die ersten 10 Tage',
+    hook: 'Du hast frische Powder Brows? Dann bitte in den ersten Tagen darauf achten.',
+    points: [
+      'Keine Sauna, kein Solarium, keine pralle Sonne.',
+      'Starkes Schwitzen vermeiden – also Sport erst mal ruhig angehen.',
+      'Kruste nicht entfernen, auch wenn es juckt.',
+    ],
+    close: 'Die ausführliche Anleitung bekommst du bei mir schriftlich mit.',
+    text: 'Frische Brauen? _Das jetzt nicht._',
+    caption: 'Powder Brows Nachpflege: das solltest du in den ersten Tagen meiden. Speicher dir das – Tipps aus meinem Studio in Meckelfeld / Seevetal.',
+    tip: 'Bei jedem Punkt eine kurze Handbewegung („nein“) – wirkt lebendig, ohne Schnitt.',
+  },
+  {
+    id: 'b-geeignet', t: 'powder-brows', format: 'Ehrlich',
+    title: 'Für wen es nicht passt',
+    hook: 'Powder Brows sind nicht für jede – und das sage ich dir ehrlich.',
+    points: [
+      'Bei akuten Hautentzündungen im Brauenbereich behandle ich nicht.',
+      'Bei bestimmten Autoimmunerkrankungen klären wir das vorher ab.',
+      'In der Schwangerschaft und Stillzeit sprechen wir vorher darüber.',
+    ],
+    close: 'Lieber ehrlich in der Beratung, als hinterher enttäuscht.',
+    text: 'Nicht für _jede_ – ehrlich gesagt',
+    caption: 'Ehrlich gesagt: Powder Brows passen nicht für jede. Das kläre ich in der Beratung in Seevetal immer vorab mit dir.',
+    tip: 'Ruhiger Ton, eher leise sprechen – Ehrlichkeit wirkt hier stärker als Begeisterung.',
+  },
+  {
+    id: 'b-natuerlich', t: 'powder-brows', format: 'Frage',
+    title: 'Sehen sie künstlich aus?',
+    hook: 'Sehen Powder Brows künstlich aus? Die Frage höre ich ständig.',
+    points: [
+      'Die Intensität bestimmst du mit – von ganz soft bis definierter.',
+      'Die Form richte ich nach deinem Gesicht aus, nicht nach einer Schablone.',
+      'Frisch gestochen wirkt alles kräftiger – abgeheilt wird es weicher.',
+    ],
+    close: 'Schau dir gern die Ergebnisse auf meiner Buchungsseite an – Link in der Bio.',
+    text: 'Künstlich? _Kommt drauf an._',
+    caption: 'Sehen Powder Brows künstlich aus? Meine ehrliche Antwort – aus meinem Homestudio in Meckelfeld / Seevetal.',
+    tip: 'Danach in der Instagram-App 2 Sekunden Ergebnisfoto anhängen (nur Fotos mit Einwilligung).',
+  },
+  {
+    id: 'l-lippenstift', t: 'lip-blush', format: 'Erklärt',
+    title: 'Lip Blush ist kein Lippenstift',
+    hook: 'Lip Blush ist nicht dasselbe wie ein Lippenstift – das ist der Unterschied.',
+    points: [
+      'Das Ziel ist ein Aquarell-Finish, kein deckender Lippenstift-Look.',
+      'Blasse Bereiche werden ausgeglichen, die Kontur wirkt optisch klarer.',
+      'Direkt danach ist die Farbe intensiver – abgeheilt wirkt sie weicher.',
+    ],
+    close: 'Welche Farbe zu dir passt, finden wir gemeinsam in der Beratung.',
+    text: 'Lip Blush ≠ _Lippenstift_',
+    caption: 'Lip Blush in Seevetal bei Hamburg: Aquarell-Finish statt Lippenstift-Look. So funktioniert es.',
+    tip: 'Dabei dezent auf die eigenen Lippen zeigen – Zuschauerinnen schauen automatisch hin.',
+  },
+  {
+    id: 'l-heilung', t: 'lip-blush', format: 'Wissen',
+    title: 'Lip Blush Heilung',
+    hook: 'Deine Lippen nach Lip Blush – das passiert in den ersten Wochen.',
+    points: [
+      'Direkt danach ist die Farbe deutlich kräftiger.',
+      'In der Heilung kann sie zwischendurch heller wirken – das gehört dazu.',
+      'Nach ungefähr sechs Wochen schauen wir uns bei der Nachbehandlung das Ergebnis gemeinsam an.',
+    ],
+    close: 'Also: Geduld haben und nicht nach drei Tagen bewerten.',
+    text: 'Lip Blush _Heilung_ erklärt',
+    caption: 'Lip Blush Heilung: was in den ersten Wochen normal ist. Häufige Frage aus meinem Studio in Meckelfeld / Seevetal.',
+    tip: 'Wenn du ein Direkt-danach-Foto mit Einwilligung hast: kurz in die Kamera halten.',
+  },
+  {
+    id: 'l-fuerwen', t: 'lip-blush', format: 'Frage',
+    title: 'Für wen ist Lip Blush?',
+    hook: 'Für wen ist Lip Blush eigentlich gemacht?',
+    points: [
+      'Wenn deine Lippen eher blass wirken.',
+      'Wenn die Kontur ungleichmäßig ist oder verschwimmt.',
+      'Wenn du morgens einfach frischer aussehen willst – ohne nachzumalen.',
+    ],
+    close: 'Wenn du dich wiedererkennst: Termine findest du über den Link in meiner Bio.',
+    text: 'Lip Blush – _für wen?_',
+    caption: 'Für wen ist Lip Blush? Drei typische Gründe aus meinen Beratungen in Seevetal bei Hamburg-Harburg.',
+    tip: 'Bei jedem Punkt einen Finger heben – sorgt für Struktur ohne Schnitte.',
+  },
+  {
+    id: 's-homestudio', t: 'studio', format: 'Persönlich',
+    title: 'Warum ein Homestudio?',
+    hook: 'Warum ich in einem Homestudio arbeite – und kein großes Studio habe.',
+    points: [
+      'Bei mir bist du allein im Termin. Kein Wartezimmer, kein Trubel.',
+      'Ich nehme mir Zeit für Beratung und Vorzeichnung.',
+      'Du findest mich in Meckelfeld / Seevetal – aus Hamburg-Harburg gut erreichbar.',
+    ],
+    close: 'Komm vorbei und schau es dir an.',
+    text: 'Warum ein _Homestudio?_',
+    caption: 'Mein Homestudio in Meckelfeld / Seevetal: ruhig, persönlich, nur du und ich. Gut erreichbar aus Hamburg-Harburg und dem Landkreis Harburg.',
+    tip: 'Langsam durchs Studio gehen und dabei sprechen (Handy auf Augenhöhe, mit beiden Händen).',
+  },
+  {
+    id: 's-vorstellung', t: 'studio', format: 'Persönlich',
+    title: 'Wer ist Nikita?',
+    hook: 'Kurz zu mir, falls du neu hier bist.',
+    points: [
+      'Ich bin Nikita, zertifizierte Permanent-Make-up-Artistin.',
+      'Seit über fünf Jahren arbeite ich in der Beauty-Branche.',
+      'Mein Schwerpunkt: Powder Brows und Lip Blush – natürlich und passend zu dir.',
+    ],
+    close: 'Folg mir, wenn du mehr Ergebnisse und Tipps sehen möchtest.',
+    text: 'Hi, ich bin _Nikita_',
+    caption: 'Hi, ich bin Nikita von NMY Cosmetics – Permanent Make-up in Meckelfeld / Seevetal bei Hamburg. Schön, dass du hier bist.',
+    tip: 'Lächeln vor dem ersten Wort, dann sofort losreden – kein „Hallo erstmal“-Vorlauf.',
+  },
+  {
+    id: 's-hygiene', t: 'studio', format: 'Vertrauen',
+    title: 'So arbeite ich hygienisch',
+    hook: 'So hygienisch läuft dein Termin bei mir ab.',
+    points: [
+      'Einweg-Nadelmodule – jedes nur für dich.',
+      'Einweg-Pigmentcups, Handschuhe und Mundschutz.',
+      'Und alles wird vorher desinfiziert.',
+    ],
+    close: 'Darauf solltest du bei jedem Studio achten.',
+    text: 'Hygiene, die _du sehen kannst_',
+    caption: 'Hygiene bei Permanent Make-up: so arbeite ich in meinem Studio in Seevetal. Darauf solltest du bei jedem Studio achten.',
+    tip: 'Beim Sprechen ein verpacktes Nadelmodul und einen Pigmentcup in die Kamera halten.',
+  },
+  {
+    id: 's-schmerz', t: 'studio', format: 'Frage',
+    title: 'Tut das weh?',
+    hook: 'Die häufigste Frage vor dem ersten Termin: Tut das weh?',
+    points: [
+      'Ehrlich: Das empfindet jede anders.',
+      'Wir machen Pausen, wann immer du möchtest.',
+      'Du kannst mir jederzeit Bescheid sagen – du bestimmst das Tempo.',
+    ],
+    close: 'Schreib mir gern, wenn du noch unsicher bist.',
+    text: 'Tut das _weh?_',
+    caption: 'Tut Permanent Make-up weh? Meine ehrliche Antwort aus dem Studio in Meckelfeld / Seevetal.',
+    tip: 'Ehrlich und entspannt bleiben – keine Versprechen wie „schmerzfrei“, das wäre rechtlich heikel.',
+  },
+  {
+    id: 's-auffrischen', t: 'powder-brows', format: 'Frage',
+    title: 'Altes PMU auffrischen?',
+    hook: 'Du hast schon Permanent Make-up von früher? Dann hör kurz zu.',
+    points: [
+      'Eine Auffrischung bestehender Pigmentierungen ist oft möglich.',
+      'Das entscheide ich aber erst, wenn ich deine Brauen gesehen habe.',
+      'Wenn es nicht sinnvoll ist, sage ich dir das ehrlich.',
+    ],
+    close: 'Schick mir gern vorab ein Foto per WhatsApp.',
+    text: 'Altes PMU? _Erst schauen._',
+    caption: 'Altes Permanent Make-up auffrischen? Nach einer ehrlichen Beratung in meinem Studio in Seevetal bei Hamburg.',
+    tip: 'Hier funktioniert ein ruhiger, beratender Ton am besten – wie im echten Gespräch.',
+  },
+  {
+    id: 'w-lashlift', t: 'lashlifting', format: 'Erklärt',
+    title: 'Lashlifting in 20 Sekunden',
+    hook: 'Lashlifting in zwanzig Sekunden erklärt.',
+    points: [
+      'Deine eigenen Wimpern bekommen einen natürlichen Schwung – ohne Extensions.',
+      'Der Termin dauert ungefähr fünfzig bis sechzig Minuten, optional mit Färben.',
+      'Der Schwung hält meist vier bis sechs Wochen – je nach Wimpernzyklus.',
+    ],
+    close: 'Termine findest du über den Link in meiner Bio.',
+    text: 'Lashlifting in _20 Sekunden_',
+    caption: 'Lashlifting in Seevetal bei Hamburg: Schwung für deine Naturwimpern – kurz erklärt.',
+    tip: 'Kamera auf Augenhöhe und nah ran – deine eigenen Wimpern sind das beste Beispiel.',
+  },
+];
+
+const TOPIC_TAGS = { studio: 'powder-brows' };
+
+/** Liste für die App: noch nicht gefilmte zuerst (gemischt), gefilmte hinten */
+export function talkReelList(done = []) {
+  const mix = list => list.map(r => [Math.random(), r]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  const open = TALK_REELS.filter(r => !done.includes(r.id)), old = TALK_REELS.filter(r => done.includes(r.id));
+  return [...mix(open), ...old].map(r => ({
+    ...r,
+    treatment: TREATMENTS[r.t]?.label || 'Homestudio',
+    done: done.includes(r.id),
+    fullCaption: `${r.caption}\n\n${CTA_TEXT}\n\n${hashtags(TOPIC_TAGS[r.t] || r.t)}`,
+  }));
+}
