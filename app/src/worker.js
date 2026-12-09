@@ -1,5 +1,5 @@
 // NMY Marketing-App – Cloudflare Worker (API, Planung, Veröffentlichung, Auswertung)
-import { talkReelList } from './talkreels.js';
+import { talkReelList, hookStats } from './talkreels.js';
 import { json, err, getSetting, setSetting, getSettings, randomToken, berlinNow, fmtBerlin } from './util.js';
 import { isAuthed, login, logout, changePassword } from './auth.js';
 import { createSet, uploadPhoto, mpuStart, mpuPart, mpuComplete, deleteSet, listSets, serveFile, serveSigned, storageUsed, cleanup, STORAGE_LIMIT } from './media.js';
@@ -184,7 +184,8 @@ async function api(request, env, ctx, url) {
   if (p === '/api/filmideen' && m === 'POST') return runFilmIdeas(env);
   if (p === '/api/sprechreels' && m === 'GET') {
     let done = []; try { done = JSON.parse(await getSetting(env, 'talk_reels_done', '[]')); } catch { done = []; }
-    return json({ reels: talkReelList(done) });
+    const hs = await hookStats(env).catch(() => undefined);
+    return json({ reels: talkReelList(done, hs), hookStats: hs });
   }
   if ((r = p.match(/^\/api\/sprechreels\/([\w-]+)$/)) && m === 'POST') {
     let done = []; try { done = JSON.parse(await getSetting(env, 'talk_reels_done', '[]')); } catch { done = []; }

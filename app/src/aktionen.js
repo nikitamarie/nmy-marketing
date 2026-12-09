@@ -1,3 +1,4 @@
+import { logTalk } from './talkreels.js';
 // Eigene Aktionen: Nikita legt fest, was (Story/Beitrag/Reel), womit (Bild/Video/Text) und wann (einmal oder täglich bis …).
 import { json, err, uid, berlinToUtc, berlinNow, fmtBerlin, getSetting } from './util.js';
 import { insertPost } from './planner.js';
@@ -64,6 +65,7 @@ export async function createAktion(request, env) {
     await env.DB.prepare('DELETE FROM aktionen WHERE id = ?').bind(id).run();
     return err('Alle gewählten Zeitpunkte liegen in der Vergangenheit');
   }
+  if (b.talk && typeof b.talk.id === 'string') await logTalk(env, { aktion: id, reel: b.talk.id.slice(0, 40), hook: String(b.talk.hook || '').slice(0, 20), behind: !!b.talk.behind });
   return json({ id, posts: n });
 }
 

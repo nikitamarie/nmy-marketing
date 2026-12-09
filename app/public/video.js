@@ -252,3 +252,242 @@ export async function frameFromVideo(file, atSec = 1, { maxEdge = 0 } = {}) {
     v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url);
   }
 }
+
+// ---------- „Text hinter dir“ (wie in CapCut) ----------
+// Die Person wird direkt auf dem Handy freigestellt (MediaPipe, kostenlos, das Video verlässt das Handy nicht).
+// Ebenen: Video → großer Text → du (freigestellt) → Logo. Kodierung per WebCodecs (H.264) + mp4-muxer, Ton danach per ffmpeg.
+const MP_VER = '0.10.14';
+const MUXER_URL = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.mjs';
+const FPS = 30, W = 1080, H = 1920, SEG_W = 288, SEG_H = 512;
+let segPromise = null, segClock = 0; // MediaPipe verlangt fortlaufend steigende Zeitstempel (auch über mehrere Videos hinweg)
+function loadSegmenter() {
+  if (!segPromise) segPromise = (async () => {
+    const { FilesetResolver, ImageSegmenter } = await import(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/vision_bundle.mjs`);
+    const files = await FilesetResolver.forVisionTasks(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/wasm`);
+    const opts = delegate => ({ baseOptions: { modelAssetPath: '/vendor/mediapipe/selfie_segmenter.tflite', delegate }, runningMode: 'VIDEO', outputConfidenceMasks: true, outputCategoryMask: false });
+    try { return await ImageSegmenter.createFromOptions(files, opts('GPU')); } catch { return ImageSegmenter.createFromOptions(files, opts('CPU')); }
+  })().catch(e => { segPromise = null; throw e; });
+  return segPromise;
+}
+
+/** Kann dieses Handy den Effekt? (iPhone ab iOS 16.4, aktuelles Android/Chrome) */
+export function behindSupported() { return typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined'; }
+
+function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+
+/** Wo steht die Person? (aus der Maske des ersten Bildes) → Kopf oben, Schulterlinie, Helligkeit hinter dem Text */
+function analyseFrame(conf, px) {
+  const rows = [];
+  for (let y = 0; y < SEG_H; y++) { let n = 0; for (let x = 0; x < SEG_W; x++) if (conf[y * SEG_W + x] > 0.5) n++; rows.push(n / SEG_W); }
+  const top = rows.findIndex(r => r > 0.02), sh = rows.findIndex((r, i) => i > top && r > 0.42);
+  const k = H / SEG_H;
+  return { conf, headTop: top < 0 ? null : top * k, shoulders: sh < 0 ? null : sh * k, lum: (y0, y1) => {
+    let sum = 0, n = 0;
+    for (let y = Math.max(0, Math.floor(y0 / k)); y < Math.min(SEG_H, Math.ceil(y1 / k)); y++) for (let x = 0; x < SEG_W; x += 2) {
+      const i = y * SEG_W + x; if (conf[i] > 0.3) continue;
+      sum += 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2]; n++;
+    }
+    return n ? sum / n : 0;
+  } };
+}
+
+/** Großes Schlagwort hinter dir – aber nur so, dass es LESBAR bleibt.
+ * Die App probiert Größen und Höhen durch und prüft jeden Buchstaben: jeder bleibt zu mindestens 60 % sichtbar.
+ * Geht das nirgends, wird das Schlagwort weggelassen – der Hook-Text unten bleibt immer voll lesbar. */
+function behindTextLayer(text, info) {
+  const word = String(text).replace(/_/g, '').toUpperCase().trim();
+  const words = word.split(/\s+/).filter(Boolean);
+  const meas = canvas(W, 10).getContext('2d');
+  const wrap = size => {
+    meas.font = `400 ${size}px ${HEAD_FONT}`; meas.letterSpacing = `${-size * 0.03}px`;
+    const lines = []; let line = '';
+    for (const w of words) { const t = line ? line + ' ' + w : w; if (meas.measureText(t).width > 980 && line) { lines.push(line); line = w; } else line = t; }
+    if (line) lines.push(line);
+    return lines.every(l => meas.measureText(l).width <= 980) ? lines : null;
+  };
+  const TOP = 330; // unter Logo und Instagram-Kopfzeile
+  const paint = (g, lines, size, y0, k = 1) => {
+    g.font = `400 ${size * k}px ${HEAD_FONT}`; g.letterSpacing = `${-size * 0.03 * k}px`;
+    g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    let y = (y0 + size * 0.8) * k; for (const l of lines) { g.fillText(l, (W / 2) * k, y); y += size * 0.96 * k; }
+  };
+  // Lesbarkeit: Wie viel jedes einzelnen Buchstabens liegt hinter der Person? (auf der Masken-Auflösung gerechnet)
+  const k = SEG_W / W, tc = canvas(SEG_W, SEG_H), tg = tc.getContext('2d', { willReadFrequently: true });
+  const check = (lines, size, y0) => {
+    if (!info?.conf) return { ok: true, cv: 0 };
+    tg.clearRect(0, 0, SEG_W, SEG_H); tg.fillStyle = '#000'; paint(tg, lines, size, y0, k);
+    const d = tg.getImageData(0, 0, SEG_W, SEG_H).data;
+    let all = 0, hid = 0, badLetters = 0, letters = 0;
+    lines.forEach((l, li) => {
+      const yA = Math.floor((y0 + li * size * 0.96) * k), yB = Math.min(SEG_H, Math.ceil((y0 + (li + 1) * size * 0.96) * k));
+      const lw = tg.measureText(l).width, x0 = (W / 2) * k - lw / 2;
+      for (let i = 0; i < l.length; i++) {
+        if (l[i] === ' ') continue;
+        const xa = Math.floor(x0 + tg.measureText(l.slice(0, i)).width), xb = Math.ceil(x0 + tg.measureText(l.slice(0, i + 1)).width);
+        let a = 0, h = 0;
+        for (let y = Math.max(0, yA); y < yB; y++) for (let x = Math.max(0, xa); x < Math.min(SEG_W, xb); x++) {
+          const j = y * SEG_W + x; if (d[j * 4 + 3] > 128) { a++; if (info.conf[j] > 0.5) h++; }
+        }
+        if (!a) continue;
+        letters++; all += a; hid += h; if (h / a > 0.4) badLetters++;
+      }
+    });
+    const cv = all ? hid / all : 1;
+    // lesbar: jeder Buchstabe bleibt zu mindestens 60 % sichtbar, insgesamt höchstens 20 % verdeckt
+    return { ok: cv <= 0.2 && badLetters === 0, cv };
+  };
+  const ideal = info?.shoulders ? info.shoulders + 30 : TOP + 420; // Wortunterkante knapp über den Schultern
+  let best = null;
+  for (let size = 330; size >= 120; size -= 10) {
+    const lines = wrap(size); if (!lines || lines.length > 2) continue;
+    const blockH = lines.length * size * 0.96;
+    for (let y0 = TOP; y0 + blockH <= 1150; y0 += 30) {
+      const r = check(lines, size, y0); if (!r.ok) continue;
+      // groß, nah an der Idealhöhe, und ein bisschen verdeckt (sonst kein Effekt)
+      const score = size * (lines.length === 1 ? 1.15 : 1) - Math.abs(y0 + blockH - ideal) * 0.35 + (r.cv >= 0.03 ? 60 : 0);
+      if (!best || score > best.score) best = { score, lines, size, y0, blockH, cv: r.cv };
+    }
+  }
+  // Nichts lesbar möglich (du bist sehr nah dran) → Schlagwort weglassen. Nie über dein Gesicht legen.
+  if (!best) return { canvas: canvas(1, 1), behind: false, dropped: true };
+  const c = canvas(W, H), g = c.getContext('2d');
+  // Kontrast: helle Wand → NMY-Dunkel, sonst Weiß mit Schatten
+  const dark = info ? info.lum(best.y0, best.y0 + best.blockH) > 150 : false;
+  g.fillStyle = dark ? '#141210' : '#fff';
+  if (!dark) { g.shadowColor = 'rgba(0,0,0,0.35)'; g.shadowBlur = 30; }
+  paint(g, best.lines, best.size, best.y0);
+  return { canvas: c, behind: true, dropped: false };
+}
+
+/** Vordere Ebene: Logo oben, Hook-Text unten links (oberhalb der Instagram-Bedienleiste) */
+async function frontLayer(hook = '') {
+  const c = canvas(W, H), g = c.getContext('2d');
+  await drawLogo(g);
+  if (String(hook).trim()) {
+    const grad = g.createLinearGradient(0, 1080, 0, H);
+    grad.addColorStop(0, 'rgba(20,18,16,0)'); grad.addColorStop(0.45, 'rgba(20,18,16,0.32)'); grad.addColorStop(1, 'rgba(20,18,16,0.5)');
+    g.fillStyle = grad; g.fillRect(0, 1080, W, H - 1080);
+    g.font = `400 66px ${HEAD_FONT}`; g.letterSpacing = '-2px'; g.fillStyle = '#fff'; g.textBaseline = 'alphabetic';
+    g.shadowColor = 'rgba(0,0,0,0.55)'; g.shadowBlur = 24; g.shadowOffsetY = 2;
+    const lines = wrapLines(g, hook, 860).slice(0, 2);
+    let y = 1420 - (lines.length - 1) * 72;
+    for (const l of lines) { g.fillText(l, 64, y); y += 72; }
+  }
+  return c;
+}
+
+async function openVideo(file) {
+  const v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.preload = 'auto'; v.crossOrigin = 'anonymous';
+  v.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+  document.body.appendChild(v);
+  v.src = URL.createObjectURL(file);
+  await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error('Video konnte nicht gelesen werden')); setTimeout(res, 10000); });
+  return v;
+}
+const seekTo = (v, t) => new Promise(res => {
+  const done = () => { v.removeEventListener('seeked', done); clearTimeout(to); res(); };
+  const to = setTimeout(done, 3000);
+  v.addEventListener('seeked', done); v.currentTime = t;
+});
+
+/** Baut den Bild-Mischer für ein Video: draw(zeitMs) zeichnet ein fertiges Bild in .out */
+async function compositor(v, big, hook) {
+  await loadFonts();
+  const seg = await loadSegmenter();
+  let textL = null; const front = await frontLayer(hook);
+  const out = canvas(W, H), g = out.getContext('2d');
+  const small = canvas(SEG_W, SEG_H), sg = small.getContext('2d', { willReadFrequently: true });
+  const maskC = canvas(SEG_W, SEG_H), mg = maskC.getContext('2d');
+  const maskImg = mg.createImageData(SEG_W, SEG_H);
+  const person = canvas(W, H), pg = person.getContext('2d');
+  // Hochkant-Ausschnitt (9:16) aus dem Original
+  const vw = v.videoWidth, vh = v.videoHeight, s = Math.max(W / vw, H / vh);
+  const sw = W / s, sh = H / s, sx = (vw - sw) / 2, sy = (vh - sh) / 2;
+  let prev = null;
+  const draw = () => {
+    sg.drawImage(v, sx, sy, sw, sh, 0, 0, SEG_W, SEG_H);
+    let conf = null;
+    segClock += 34;
+    seg.segmentForVideo(small, segClock, r => {
+      const masks = r.confidenceMasks || [];
+      const m = masks.length > 1 ? masks[1] : masks[0]; // Person
+      conf = m ? m.getAsFloat32Array().slice() : null;
+      masks.forEach(x => x.close && x.close());
+    });
+    if (conf) {
+      if (prev && prev.length === conf.length) for (let i = 0; i < conf.length; i++) conf[i] = conf[i] * 0.7 + prev[i] * 0.3; // weniger Flackern
+      prev = conf;
+      const d = maskImg.data;
+      for (let i = 0; i < conf.length; i++) { const a = Math.min(1, Math.max(0, (conf[i] - 0.35) / 0.3)); d[i * 4 + 3] = a * 255; }
+      mg.putImageData(maskImg, 0, 0);
+    }
+    if (!textL) textL = behindTextLayer(big, conf ? analyseFrame(conf, sg.getImageData(0, 0, SEG_W, SEG_H).data) : null);
+    g.drawImage(v, sx, sy, sw, sh, 0, 0, W, H);
+    if (textL.behind) g.drawImage(textL.canvas, 0, 0);
+    if (conf && textL.behind) {
+      pg.globalCompositeOperation = 'copy'; pg.imageSmoothingQuality = 'high'; pg.drawImage(maskC, 0, 0, W, H);
+      pg.globalCompositeOperation = 'source-in'; pg.drawImage(v, sx, sy, sw, sh, 0, 0, W, H);
+      g.drawImage(person, 0, 0);
+    }
+    g.drawImage(front, 0, 0);
+  };
+  return { out, draw, info: () => textL };
+}
+
+/** Vorschau: ein einzelnes Bild mit Effekt (als Bild-URL) */
+export async function behindPreview(file, { big, hook = '' }, at = 1) {
+  const v = await openVideo(file);
+  try {
+    const c = await compositor(v, big, hook);
+    await seekTo(v, Math.min(at, Math.max(0, (v.duration || 2) - 0.2)));
+    c.draw();
+    return { url: c.out.toDataURL('image/jpeg', 0.85), dropped: !!c.info()?.dropped };
+  } finally { URL.revokeObjectURL(v.src); v.remove(); }
+}
+
+/** Ganzes Video mit „Text hinter dir“ – mit Originalton (keepAudio), NMY-Musik (music) oder ohne Ton */
+export async function behindVideo(file, { big, hook = '', duration = null, keepAudio = false, music = null } = {}, onStatus = () => {}) {
+  if (!behindSupported()) throw new Error('Dieses Handy kann den Effekt „Text hinter dir“ nicht – bitte ohne Effekt einplanen.');
+  onStatus('Effekt wird vorbereitet …');
+  const v = await openVideo(file);
+  try {
+    const { Muxer, ArrayBufferTarget } = await import(MUXER_URL);
+    const c = await compositor(v, big, hook);
+    let cfg = null;
+    for (const codec of ['avc1.640028', 'avc1.4d0028', 'avc1.42002a']) {
+      const t = { codec, width: W, height: H, bitrate: 12e6, framerate: FPS };
+      try { if ((await VideoEncoder.isConfigSupported(t)).supported) { cfg = t; break; } } catch { /* nächster */ }
+    }
+    if (!cfg) throw new Error('Dieses Handy kann den Effekt „Text hinter dir“ nicht – bitte ohne Effekt einplanen.');
+    const target = new ArrayBufferTarget();
+    const muxer = new Muxer({ target, video: { codec: 'avc', width: W, height: H, frameRate: FPS }, fastStart: 'in-memory' });
+    let encErr = null;
+    const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: e => (encErr = e) });
+    enc.configure(cfg);
+    const d = Math.min(Number(duration) || v.duration || 15, 90), n = Math.max(1, Math.floor(d * FPS));
+    for (let i = 0; i < n; i++) {
+      if (encErr) throw encErr;
+      await seekTo(v, i / FPS);
+      c.draw();
+      const vf = new VideoFrame(c.out, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+      enc.encode(vf, { keyFrame: i % (FPS * 2) === 0 }); vf.close();
+      while (enc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 4));
+      if (i % 6 === 0) onStatus(`Text hinter dir … ${Math.round((i / n) * 100)} %`);
+    }
+    await enc.flush(); enc.close(); muxer.finalize();
+    if (encErr) throw encErr;
+    const silent = new File([target.buffer], 'behind.mp4', { type: 'video/mp4' });
+    if (music && !keepAudio) return muteVideo(silent, onStatus, { music, duration: d });
+    if (!keepAudio) return silent;
+    onStatus('Ton wird angelegt …');
+    const ff = await load();
+    await ff.writeFile('bv.mp4', new Uint8Array(target.buffer));
+    await ff.writeFile('bs.in', await fetchFile(file));
+    const code = await ff.exec(['-i', 'bv.mp4', '-i', 'bs.in', '-map', '0:v', '-map', '1:a?', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-shortest', '-movflags', '+faststart', 'bo.mp4']);
+    if (code !== 0) throw new Error('Ton konnte nicht angelegt werden');
+    const data = await ff.readFile('bo.mp4');
+    for (const f of ['bv.mp4', 'bs.in', 'bo.mp4']) await ff.deleteFile(f).catch(() => {});
+    return new File([data.buffer], 'reel.mp4', { type: 'video/mp4' });
+  } finally { URL.revokeObjectURL(v.src); v.remove(); }
+}

@@ -1,5 +1,5 @@
 import { correctPhoto } from './photo.js';
-import { muteVideo, combineBeforeAfter, videoWithText, frameFromVideo, TRACKS } from './video.js';
+import { muteVideo, combineBeforeAfter, videoWithText, frameFromVideo, TRACKS, behindSupported, behindPreview, behindVideo } from './video.js';
 
 // Fehler vom Handy an die App melden (nur Fehlertext, keine Bilder/Daten) – damit Probleme nachvollziehbar sind
 function logError(msg) { try { fetch('/api/clientlog', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ msg: String(msg).slice(0, 400), ua: navigator.userAgent.slice(0, 160) }) }).catch(() => {}); } catch {} }
@@ -163,7 +163,7 @@ async function viewNeu() {
     ${choice('#aktion', 'calendar', 'Eigene Aktion', 'Dein Bild, Video oder Text an festen Tagen – z. B. Black Friday.')}
     ${choice('#plan?scope=online', 'share', 'Beitrag in Story teilen', 'Einen deiner Instagram-Beiträge erneut in der Story zeigen.')}
     ${secHead('Sprech-Reels <i>du vor der Kamera</i>')}
-    <p class="muted small" style="margin:-4px 0 10px">Fertige Skripte zum Einsprechen – Reels, in denen du selbst redest, bauen am meisten Vertrauen auf. Ca. 20–40 Sekunden, am Stück gefilmt.</p>
+    <p class="muted small" style="margin:-4px 0 10px">Fertige Skripte zum Einsprechen – je 3 Hooks zur Wahl. Die App merkt sich, welche Hook-Art bei dir die meiste Reichweite bringt, und empfiehlt sie dann zuerst. Ca. 20–40 Sekunden, am Stück gefilmt.</p>
     <div id="talk"></div>
     <div class="row" style="gap:8px;margin-top:8px"><button class="btn sm" id="talkmore">↻ Andere Vorschläge</button></div>
     <details class="card talkguide" style="margin-top:12px"><summary><b>So wirkt dein Sprech-Reel professionell</b></summary>
@@ -174,6 +174,7 @@ async function viewNeu() {
         <li><b>Ton:</b> Ruhiger Raum, Fenster zu, keine Musik im Hintergrund (Originalton bleibt erhalten).</li>
         <li><b>Start:</b> Ab der ersten Sekunde sprechen – kein „Hallo, ich bin …“ vorweg. Der erste Satz ist der Hook.</li>
         <li><b>Sprechen:</b> In die Linse schauen, nicht aufs Display. Lieber 3 Versuche – den besten hochladen.</li>
+        <li><b>Für „Text hinter dir“:</b> 1–1,5 m Abstand, über deinem Kopf ein gutes Stück Wand frei lassen, ruhiger Hintergrund. Ist kein Platz, lässt die App das große Wort weg – lesbar bleibt es immer.</li>
         <li><b>Untertitel:</b> Beim Teilen in Instagram zusätzlich „Untertitel“ einschalten – viele schauen ohne Ton.</li>
       </ul></details>
     ${secHead('Filmideen <i>diese Woche</i>')}
@@ -181,25 +182,38 @@ async function viewNeu() {
       ? `<p class="muted small">Reels bringen die meiste Reichweite. Einfach beim nächsten Termin filmen und hochladen.</p><pre class="ai" style="margin-top:8px">${esc(f.content)}</pre>`
       : '<p class="muted small">Kommen jeden Dienstag automatisch (sobald der Gemini-Schlüssel eingetragen ist).</p>'}
       <button class="btn sm" id="fi" style="margin-top:10px">Neue Ideen</button></div>`;
-  // Sprech-Reels: 2 Skripte zeigen, „Andere Vorschläge“ blättert weiter
-  const reels = tr.reels || []; let at = 0;
+  // Sprech-Reels: 2 Skripte zeigen, „Andere Vorschläge“ blättert weiter; je Skript 3 Hooks zur Wahl
+  const reels = tr.reels || []; let at = 0; const chosen = {};
+  const hookOf = r => r.hooks.find(x => x.type === chosen[r.id]) || r.hooks[0];
+  const learned = tr.hookStats?.learned;
   const showTalk = () => {
     const box = $('#talk'); if (!reels.length) { box.innerHTML = '<div class="card empty">Gerade keine Skripte verfügbar.</div>'; return; }
     const pick = [0, 1].map(i => reels[(at + i) % reels.length]).filter((r, i, a) => a.indexOf(r) === i);
-    box.innerHTML = pick.map(r => `<details class="card talk" data-id="${r.id}">
+    box.innerHTML = pick.map(r => { const hk = hookOf(r); return `<details class="card talk" data-id="${r.id}">
       <summary><span class="label">${esc(r.format)} · ${esc(r.treatment)}${r.done ? ' · <span class="up">gefilmt ✓</span>' : ''}</span>
-        <b class="tt">${esc(r.title)}</b><span class="hook">„${esc(r.hook)}“</span><span class="more small muted">Skript ansehen ›</span></summary>
+        <b class="tt">${esc(r.title)}</b><span class="hook">„${esc(hk.say)}“</span><span class="more small muted">3 Hooks & Skript ansehen ›</span></summary>
       <div class="sbody">
-        <p class="say first"><span class="k">1 · Hook – ab der ersten Sekunde</span>${esc(r.hook)}</p>
+        <span class="k">1 · Wähle deinen Hook – ab der ersten Sekunde sagen</span>
+        <div class="hooks">${r.hooks.map(x => `<button class="hk" data-t="${x.type}" aria-pressed="${x === hk}">
+          <span class="ht">${esc(x.label)}${x.best ? ` · <b>★ ${learned ? 'bei dir am stärksten' : 'Empfehlung'}</b>` : ''}${x.avg != null ? ` · Ø ${x.avg} Reichweite` : ''}</span>
+          <span class="hs">${esc(x.say)}</span><span class="hv">Im Video: ${esc(x.text.replace(/_/g, ''))}</span></button>`).join('')}</div>
         <span class="k" style="margin-top:14px">2 · Deine Punkte</span>
         <ol class="script">${r.points.map(x => `<li>${esc(x)}</li>`).join('')}</ol>
         <p class="say"><span class="k">3 · Abschluss</span>${esc(r.close)}</p></div>
-      <p class="small"><span class="k">Text im Video</span>${esc(r.text.replace(/_/g, ''))}</p>
+      <p class="small"><span class="k">Effekt „Text hinter dir“</span>Großes Wort hinter dir: <b>${esc(r.big)}</b></p>
       <p class="small muted"><span class="k">Filmtipp</span>${esc(r.tip)}</p>
       <div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap">
-        <a class="btn primary sm" href="#aktion?sprech=${r.id}">Video hochladen & einplanen</a>
+        <a class="btn primary sm" href="#aktion?sprech=${r.id}&h=${hk.type}">Video hochladen & einplanen</a>
         <button class="btn sm" data-done="${r.done ? 0 : 1}">${r.done ? 'Doch nicht gefilmt' : 'Schon gefilmt ✓'}</button></div>
-    </details>`).join('');
+    </details>`; }).join('');
+    box.querySelectorAll('.hk').forEach(b => (b.onclick = e => {
+      e.preventDefault();
+      const card = b.closest('.talk'), r = reels.find(x => x.id === card.dataset.id);
+      chosen[r.id] = b.dataset.t; const hk = hookOf(r);
+      card.querySelectorAll('.hk').forEach(x => x.setAttribute('aria-pressed', x === b));
+      card.querySelector('summary .hook').textContent = `„${hk.say}“`;
+      card.querySelector('a.btn.primary').href = `#aktion?sprech=${r.id}&h=${hk.type}`;
+    }));
     box.querySelectorAll('[data-done]').forEach(b => (b.onclick = async () => {
       const id = b.closest('.talk').dataset.id, on = b.dataset.done === '1';
       await post('/api/sprechreels/' + id, { done: on });
@@ -600,25 +614,56 @@ async function viewAktion() {
   };
   chipGroup('a_kind', 'kind', sync); chipGroup('a_content', 'content', () => { st.media = null; st.file = null; sync(); }); chipGroup('a_repeat', 'repeat', sync);
   ['a_start', 'a_end', 'a_time'].forEach(i => ($('#' + i).onchange = sync));
-  // Aus einem Sprech-Reel-Skript: alles vorausfüllen (Reel, Originalton, Text, Caption, morgen 19 Uhr)
-  const talkId = new URLSearchParams(location.hash.split('?')[1]).get('sprech');
-  let talk = null;
+  // Aus einem Sprech-Reel-Skript: alles vorausfüllen (Reel, Originalton, Hook, Caption, morgen 19 Uhr)
+  const qs = new URLSearchParams(location.hash.split('?')[1]);
+  const talkId = qs.get('sprech');
+  let talk = null, hook = null;
   if (talkId) {
     try { talk = JSON.parse(sessionStorage.getItem('nmy_talk') || '[]').find(r => r.id === talkId); } catch { talk = null; }
     if (!talk) talk = ((await api('/api/sprechreels')).reels || []).find(r => r.id === talkId) || null;
   }
   if (talk) {
+    hook = talk.hooks.find(x => x.type === qs.get('h')) || talk.hooks[0];
     const press = (id, v, attr = 'v') => view.querySelectorAll(`#${id} .chip`).forEach(c => c.setAttribute('aria-pressed', c.dataset[attr] === v));
     Object.assign(st, { kind: 'reel', content: 'video', repeat: 'einmal', music: 'original' });
     press('a_kind', 'reel'); press('a_content', 'video'); press('a_repeat', 'einmal'); press('a_music', 'original', 't');
     $('#a_title').value = 'Sprech-Reel: ' + talk.title;
-    $('#a_vtext').value = talk.text.replace(/_/g, '');
+    $('#a_vtext').value = hook.text.replace(/_/g, '');
     $('#a_caption').value = talk.fullCaption;
     const d = new Date(Date.now() + 864e5); $('#a_start').value = new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
     $('#a_time').value = '19:00';
     $('#a_trendinfo').hidden = true; $('#a_origbox').hidden = false;
     $('#a_slot_h').textContent = 'dein Sprech-Video, hochkant';
-    view.querySelector('h1').insertAdjacentHTML('afterend', `<div class="card" style="margin:10px 0"><span class="label">Dein Skript</span><b style="display:block;margin:4px 0">„${esc(talk.hook)}“</b><ol class="small" style="margin:6px 0 0;padding-left:18px;line-height:1.5">${talk.points.map(x => `<li>${esc(x)}</li>`).join('')}</ol><p class="small" style="margin-top:6px"><i>Abschluss:</i> ${esc(talk.close)}</p><p class="muted small" style="margin-top:8px">Alles ist schon ausgefüllt: Reel, dein Originalton, Text im Video und Caption. Du wählst nur noch das Video und bestätigst unten.</p></div>`);
+    view.querySelector('h1').insertAdjacentHTML('afterend', `<div class="card" style="margin:10px 0"><span class="label">Dein Skript · Hook wählen</span>
+      <div class="chips" id="a_hooks" style="margin:8px 0">${talk.hooks.map(x => `<button class="chip" data-t="${x.type}" aria-pressed="${x === hook}">${esc(x.label)}${x.best ? ' ★' : ''}</button>`).join('')}</div>
+      <b style="display:block;margin:4px 0" id="a_hooksay">„${esc(hook.say)}“</b>
+      <ol class="small" style="margin:6px 0 0;padding-left:18px;line-height:1.5">${talk.points.map(x => `<li>${esc(x)}</li>`).join('')}</ol><p class="small" style="margin-top:6px"><i>Abschluss:</i> ${esc(talk.close)}</p>
+      <p class="muted small" style="margin-top:8px">Alles ist schon ausgefüllt: Reel, dein Originalton, Text im Video und Caption. Du wählst nur noch das Video und bestätigst unten.</p></div>`);
+    $('#a_hooks').onclick = e => {
+      const b = e.target.closest('.chip'); if (!b) return;
+      hook = talk.hooks.find(x => x.type === b.dataset.t); view.querySelectorAll('#a_hooks .chip').forEach(c => c.setAttribute('aria-pressed', c === b));
+      $('#a_hooksay').textContent = `„${hook.say}“`; $('#a_vtext').value = hook.text.replace(/_/g, ''); behindPrev();
+    };
+    // Effekt „Text hinter dir“
+    const ok = behindSupported();
+    $('#a_vtext').closest('.field').insertAdjacentHTML('afterend', `<label class="check" id="a_behindbox" style="background:var(--card);border:1px solid var(--line);margin-top:10px">
+      <input type="checkbox" id="a_behind" ${ok ? 'checked' : 'disabled'}><span><b>Text hinter dir</b> (wie in CapCut) – „${esc(talk.big)}“ steht groß hinter dir, der Hook-Text unten bleibt voll lesbar.
+      <br><span class="muted small">${ok ? 'Die App prüft jeden Buchstaben: Verdeckst du zu viel, lässt sie das große Wort weg – nie über dein Gesicht.' : 'Dieses Handy kann den Effekt leider nicht (iPhone ab iOS 16.4 nötig).'}</span></span></label>
+      <div id="a_bprev" hidden style="margin-top:10px"><img alt="Vorschau" style="width:100%;max-width:260px;border-radius:12px;display:block"><p class="muted small" id="a_bprevtxt" style="margin-top:6px"></p></div>`);
+    $('#a_behind').onchange = () => behindPrev();
+    $('#a_vtext').addEventListener('change', () => behindPrev());
+  }
+  let prevRun = 0;
+  async function behindPrev() {
+    const box = $('#a_bprev'); if (!box) return;
+    if (!talk || !$('#a_behind').checked || !st.file?.f || st.content !== 'video') { box.hidden = true; return; }
+    const run = ++prevRun; box.hidden = false; $('#a_bprevtxt').textContent = 'Vorschau wird erstellt …';
+    try {
+      const r = await behindPreview(st.file.f, { big: talk.big, hook: $('#a_vtext').value }, 1.5);
+      if (run !== prevRun) return;
+      box.querySelector('img').src = r.url;
+      $('#a_bprevtxt').textContent = r.dropped ? `„${talk.big}“ passt hier nicht lesbar hinter dich – darum wird es weggelassen. Tipp: etwas mehr Abstand und Platz über dem Kopf.` : 'So sieht dein Reel aus (Bild bei Sekunde 1,5).';
+    } catch (e) { $('#a_bprevtxt').textContent = 'Vorschau nicht möglich: ' + e.message; }
   }
   sync();
 
@@ -654,6 +699,7 @@ async function viewAktion() {
         st.file = { f, duration };
         slot.insertAdjacentHTML('beforeend', `<video src="${URL.createObjectURL(f)}" muted playsinline></video><span class="tag">Ton wird entfernt …</span>`);
         await processVid();
+        behindPrev();
       } else { st.file = { f }; await processImg(); }
       slot.classList.add('filled');
     } catch (e) { toast('Datei konnte nicht verarbeitet werden: ' + e.message, 7000); }
@@ -695,7 +741,8 @@ async function viewAktion() {
           // Text immer einblenden (über die ganze Länge)
           const vt = ($('#a_vtext').value || $('#a_title').value).trim();
           const music = st.music && st.music !== 'trend' && st.music !== 'original' ? st.music : null;
-          st.media.blob = await videoWithText(st.file.f, { text: vt, duration: st.file.duration, music, keepAudio: st.music === 'original', top: !!talk }, t => setP(0.05, t));
+          if (talk && $('#a_behind')?.checked) st.media.blob = await behindVideo(st.file.f, { big: talk.big, hook: vt, duration: st.file.duration, music, keepAudio: st.music === 'original' }, t => setP(0.05, t + ' – bitte App geöffnet lassen'));
+          else st.media.blob = await videoWithText(st.file.f, { text: vt, duration: st.file.duration, music, keepAudio: st.music === 'original', top: !!talk }, t => setP(0.05, t));
           const r = await uploadVideo(set.id, st.media.blob, st.media.duration, st.media.original ? 'original' : 'auto', p => setP(p * 0.9, `Video wird hochgeladen … ${Math.round(p * 100)} %`));
           media_id = r.id;
         } else {
@@ -708,7 +755,7 @@ async function viewAktion() {
       const r = await post('/api/aktionen', {
         title: $('#a_title').value, kind: st.kind, content: st.content, media_id,
         text: { headline: $('#a_head').value, body: $('#a_body').value, pill: $('#a_pill').value },
-        caption: $('#a_caption').value, aiCaption: st.aiCaption, manual: st.content === 'video' && st.music === 'trend',
+        caption: $('#a_caption').value, aiCaption: st.aiCaption, talk: talk ? { id: talk.id, hook: hook?.type, behind: !!$('#a_behind')?.checked } : null, manual: st.content === 'video' && st.music === 'trend',
         start: $('#a_start').value, end: $('#a_end').value, time: $('#a_time').value, repeat: st.repeat,
       });
       setP(1, 'Fertig!');
