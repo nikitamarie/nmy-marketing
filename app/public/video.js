@@ -27,9 +27,37 @@ function load() {
 // Zeitlimit: hängt ein Schritt auf dem Handy, geht es mit dem Ersatzwert weiter (nie endlos „lädt …“)
 const withTimeout = (p, ms, fallback) => Promise.race([p, new Promise(r => setTimeout(() => r(fallback), ms))]);
 
+// Eigene NMY-Musik (scripts/musik.py, per Code komponiert, lizenzfrei) – jede mit eigener Stimmung
 export const TRACKS = [
-  { id: 'ruhe', name: 'Ruhe' }, { id: 'seide', name: 'Seide' }, { id: 'morgenlicht', name: 'Morgenlicht' }, { id: 'glow', name: 'Glow' },
+  { id: 'ruhe', name: 'Ruhe', mood: 'ruhig & vertrauensvoll' }, { id: 'seide', name: 'Seide', mood: 'weich & elegant' },
+  { id: 'morgenlicht', name: 'Morgenlicht', mood: 'hell & frisch' }, { id: 'glow', name: 'Glow', mood: 'strahlend, für Ergebnisse' },
 ];
+
+/** Passende Musik zum Thema: Vorher/Nachher → Glow, Lippen → Seide, Brauen → Morgenlicht, Vertrauen/Studio → Ruhe */
+export function trackFor(treatment, { ba = false, format = '' } = {}) {
+  if (ba || /vorher|nachher/i.test(format)) return 'glow';
+  if (treatment === 'studio' || /persönlich|vertrauen|ehrlich/i.test(format)) return 'ruhe';
+  return { 'lip-blush': 'seide', 'powder-brows': 'morgenlicht', browlifting: 'morgenlicht', lashlifting: 'seide', microneedling: 'glow' }[treatment] || 'ruhe';
+}
+
+/** Leise Musik UNTER deine Stimme legen (Stimme bleibt voll, Musik ca. 10 %, weich ein- und ausgeblendet) */
+export async function addMusicBed(file, music, duration = null, onStatus = () => {}) {
+  if (!music) return file;
+  onStatus('Musik wird leise unterlegt …');
+  const ff = await load();
+  const d = Math.min(Number(duration) || 15, 90);
+  await ff.writeFile('mb.in', await fetchFile(file));
+  await ff.writeFile('bed.m4a', await fetchFile(`/musik/${music}.m4a`));
+  const fade = Math.max(0, d - 1.5).toFixed(2);
+  // amix halbiert jede Spur → danach ×2, damit die Stimme so laut bleibt wie vorher
+  const code = await ff.exec(['-i', 'mb.in', '-stream_loop', '-1', '-i', 'bed.m4a', '-filter_complex',
+    `[1:a]volume=0.1,afade=t=in:st=0:d=1.2,afade=t=out:st=${fade}:d=1.5[m];[0:a][m]amix=inputs=2:duration=first:dropout_transition=0,volume=2[a]`,
+    '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-t', String(d), '-movflags', '+faststart', 'mb.mp4']);
+  let out = file;
+  if (code === 0) { const data = await ff.readFile('mb.mp4'); out = new File([data.slice()], 'reel-mit-musik.mp4', { type: 'video/mp4' }); }
+  for (const f of ['mb.in', 'bed.m4a', 'mb.mp4']) await ff.deleteFile(f).catch(() => {});
+  return out; // klappt es nicht (z. B. Video ohne Ton), bleibt das Video unverändert
+}
 
 /**
  * Entfernt den Originalton. Optional wird eigene, lizenzfreie NMY-Musik unterlegt (eingeblendet, ausgeblendet).

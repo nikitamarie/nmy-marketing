@@ -1,5 +1,6 @@
-// Vorher/Nachher-Reel aus zwei Fotos (ohne Ton): sanfter Zoom, Wisch-Übergang, Text in NMY-Schrift über die ganze Länge.
-// Aufruf: node scripts/photo-reel.mjs <vorher.jpg> <nachher.jpg> "<Text>" "<Label>" <ausgabe.mp4> [Nachher-Beschriftung]
+// Vorher/Nachher-Reel aus zwei Fotos: sanfter Zoom, Wisch-Übergang, Text in NMY-Schrift über die ganze Länge,
+// dazu eigene NMY-Musik (Standard „glow“ für Ergebnisse; „-“ = ohne Ton).
+// Aufruf: node scripts/photo-reel.mjs <vorher.jpg> <nachher.jpg> "<Text>" "<Label>" <ausgabe.mp4> [Nachher-Beschriftung] [Musik]
 import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -7,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, extname } from 'node:path';
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('/opt/node-tools/node_modules/playwright');
-const [before, after, text, label, out, afterLabel = 'Direkt danach'] = process.argv.slice(2);
+const [before, after, text, label, out, afterLabel = 'Direkt danach', music = 'glow'] = process.argv.slice(2);
 const PUB = new URL('../app/public/', import.meta.url).pathname;
 const tmp = mkdtempSync(join(tmpdir(), 'reel-'));
 const types = { '.js': 'text/javascript', '.woff2': 'font/woff2', '.png': 'image/png', '.html': 'text/html', '.css': 'text/css' };
@@ -49,5 +50,10 @@ execFileSync('ffmpeg', ['-v', 'error', '-y',
   `[0:v]${kb(A, 1.0, 1.05, before)}[a];[1:v]${kb(B, 1.06, 1.0, after)}[b];[a][b]xfade=transition=wipeleft:duration=${X}:offset=${A - X}[ab];` +
   `[ab][3:v]overlay=0:0:enable='lt(t,${A - X / 2})'[s1];[s1][4:v]overlay=0:0:enable='gte(t,${A - X / 2})'[s2];` +
   `[2:v]format=rgba,fade=t=in:st=0:d=0.4:alpha=1[ov];[s2][ov]overlay=0:0:shortest=0,trim=duration=${T},format=yuv420p[v]`,
-  '-map', '[v]', '-an', '-c:v', 'libx264', '-preset', 'slow', '-crf', '17', '-r', '30', '-movflags', '+faststart', out]);
+  '-map', '[v]', '-an', '-c:v', 'libx264', '-preset', 'slow', '-crf', '17', '-r', '30', '-movflags', '+faststart', music === '-' ? out : join(tmp, 'v.mp4')]);
+if (music !== '-') { // Musik weich ein- und ausblenden (wie in der App)
+  const track = new URL(`../assets/musik/${music}.m4a`, import.meta.url).pathname;
+  execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-i', join(tmp, 'v.mp4'), '-stream_loop', '-1', '-i', track, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy',
+    '-c:a', 'aac', '-b:a', '128k', '-af', `afade=t=in:d=0.8,afade=t=out:st=${Math.max(0.5, T - 1.5).toFixed(2)}:d=1.5`, '-shortest', '-movflags', '+faststart', out]);
+}
 console.log('fertig', out, T.toFixed(1) + ' s');

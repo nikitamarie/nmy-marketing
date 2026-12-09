@@ -1,5 +1,5 @@
 import { correctPhoto } from './photo.js';
-import { muteVideo, combineBeforeAfter, videoWithText, frameFromVideo, TRACKS, behindSupported, behindPreview, behindVideo } from './video.js';
+import { muteVideo, combineBeforeAfter, videoWithText, frameFromVideo, TRACKS, trackFor, addMusicBed, behindSupported, behindPreview, behindVideo } from './video.js';
 
 // Fehler vom Handy an die App melden (nur Fehlertext, keine Bilder/Daten) – damit Probleme nachvollziehbar sind
 function logError(msg) { try { fetch('/api/clientlog', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ msg: String(msg).slice(0, 400), ua: navigator.userAgent.slice(0, 160) }) }).catch(() => {}); } catch {} }
@@ -258,7 +258,9 @@ async function viewUpload() {
   const own = mode === 'eigen';
   const slots = own ? OWN_SLOTS : SLOTS;
   const MUSIC = TRACKS.filter(t => approved.includes(t.id));
-  const state = { treatment: 'powder-brows', files: {}, originals: {}, smooth: false, edit: false, music: 'trend', ba: {}, baLabel: 'Direkt danach' }; // Standard: Sound selbst in Instagram wählen
+  // Standard: freigegebene NMY-Musik passend zum Thema (läuft automatisch) – sonst Trend-Sound selbst in Instagram wählen
+  const autoTrack = t => { const id = trackFor(own ? 'studio' : t); return approved.includes(id) ? id : 'trend'; };
+  const state = { treatment: 'powder-brows', files: {}, originals: {}, smooth: false, edit: false, music: autoTrack('powder-brows'), musicAuto: true, ba: {}, baLabel: 'Direkt danach' };
   view.innerHTML = `
     <p class="label">Neues Material</p>
     <h1>Hochladen & <i>fertig.</i></h1>
@@ -288,6 +290,7 @@ async function viewUpload() {
     <div class="card" id="musicpick" hidden><span class="label">Musik zum Video</span>
       <p class="muted small" style="margin:4px 0 10px">Der Originalton wird immer entfernt.${MUSIC.length ? '' : ' Eigene NMY-Musik kannst du unter <a href="#einstellungen?offen=musik">Einstellungen → Musik</a> anhören und freigeben.'}</p>
       <div class="chips" id="tracks">${[...MUSIC, { id: 'trend', name: 'Trend-Sound in Instagram' }, { id: '', name: 'Ohne Musik' }].map(t => `<button class="chip" data-t="${t.id}" aria-pressed="${t.id === state.music}">${t.name}</button>`).join('')}</div>
+      ${MUSIC.length ? '<p class="muted small" style="margin-top:6px">Die App wählt automatisch die Musik passend zur Behandlung (Lippen „Seide“, Brauen „Morgenlicht“, Vorher/Nachher „Glow“, Studio „Ruhe“) – du kannst jederzeit wechseln.</p>' : ''}
       <p class="muted small" id="trendinfo" hidden style="margin-top:8px">Du bekommst zur Sendezeit eine Nachricht, öffnest das Video mit einem Tipp in Instagram und wählst dort den Sound. <b>Abmahnsicher:</b> Sounds aus der Meta Sound Collection bzw. ruhige Instrumentals ohne bekannten Interpreten. <b>Nicht:</b> bekannte Chart-Hits oder „Originalton“ anderer Accounts.</p>
       <audio id="preview" controls preload="none" style="width:100%;margin-top:10px"></audio>
       <p class="label" style="margin-top:14px">Text im Video</p>
@@ -370,6 +373,9 @@ async function viewUpload() {
     const tags = ['vb', 'va'].map(k => view.querySelector(`[data-ba="${k}"] .tag`));
     const say = t => tags.forEach(x => x && (x.textContent = t));
     $('#go').disabled = true;
+    if (state.musicAuto && approved.includes('glow') && state.music !== 'glow') { // Vorher/Nachher-Reveal → „Glow“
+      state.music = 'glow'; view.querySelectorAll('#tracks .chip').forEach(c => c.setAttribute('aria-pressed', c.dataset.t === 'glow')); setPreview();
+    }
     const music = state.music && state.music !== 'trend' ? state.music : null;
     const out = await combineBeforeAfter(vb.f, va.f, { durBefore: vb.duration, durAfter: va.duration, afterLabel: state.baLabel, music, text: vtext(), label: TREATMENTS[state.treatment] }, say);
     state.files.video = { file: out.file, video: true, duration: out.duration, muted: true, ba: true };
@@ -381,7 +387,12 @@ async function viewUpload() {
   $('#chips').onclick = e => {
     const b = e.target.closest('.chip'); if (!b) return;
     state.treatment = b.dataset.k;
-    view.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === b));
+    view.querySelectorAll('#chips .chip').forEach(c => c.setAttribute('aria-pressed', c === b));
+    if (state.musicAuto && state.music !== autoTrack(state.treatment)) {
+      state.music = autoTrack(state.treatment);
+      view.querySelectorAll('#tracks .chip').forEach(c => c.setAttribute('aria-pressed', c.dataset.t === state.music)); setPreview();
+      if (state.videoOriginal && state.files.video?.muted && !state.files.video?.ba) processVideo().catch(er => toast('Musik konnte nicht unterlegt werden: ' + er.message, 6000));
+    }
     info(); reprocessAll(); renderHooks();
   };
   $('#smooth').onchange = () => { state.smooth = $('#smooth').checked; reprocessAll(); };
@@ -394,7 +405,7 @@ async function viewUpload() {
   setPreview();
   $('#tracks').onclick = async e => {
     const b = e.target.closest('.chip'); if (!b) return;
-    state.music = b.dataset.t;
+    state.music = b.dataset.t; state.musicAuto = false;
     view.querySelectorAll('#tracks .chip').forEach(c => c.setAttribute('aria-pressed', c === b));
     setPreview();
     if (state.ba.vb && state.ba.va) {
@@ -650,6 +661,10 @@ async function viewAktion() {
       <input type="checkbox" id="a_behind" ${ok ? 'checked' : 'disabled'}><span><b>Text hinter dir</b> (wie in CapCut) – „${esc(talk.big)}“ steht groß hinter dir, der Hook-Text unten bleibt voll lesbar.
       <br><span class="muted small">${ok ? 'Die App prüft jeden Buchstaben: Verdeckst du zu viel, lässt sie das große Wort weg – nie über dein Gesicht.' : 'Dieses Handy kann den Effekt leider nicht (iPhone ab iOS 16.4 nötig).'}</span></span></label>
       <div id="a_bprev" hidden style="margin-top:10px"><img alt="Vorschau" style="width:100%;max-width:260px;border-radius:12px;display:block"><p class="muted small" id="a_bprevtxt" style="margin-top:6px"></p></div>`);
+    const bed = trackFor(talk.t, { format: talk.format }), bedName = TRACKS.find(t => t.id === bed)?.name;
+    if (MUSIC.some(t => t.id === bed)) $('#a_behindbox').insertAdjacentHTML('afterend', `<label class="check" id="a_bedbox" style="background:var(--card);border:1px solid var(--line);margin-top:10px">
+      <input type="checkbox" id="a_bed" checked data-t="${bed}"><span><b>Leise Musik unter deiner Stimme</b> – „${esc(bedName)}“, passend zum Thema. Deine Stimme bleibt voll verständlich.
+      <br><audio controls preload="none" src="/musik/${bed}.m4a" style="width:100%;margin-top:6px"></audio></span></label>`);
     $('#a_behind').onchange = () => behindPrev();
     $('#a_vtext').addEventListener('change', () => behindPrev());
   }
@@ -743,6 +758,7 @@ async function viewAktion() {
           const music = st.music && st.music !== 'trend' && st.music !== 'original' ? st.music : null;
           if (talk && $('#a_behind')?.checked) st.media.blob = await behindVideo(st.file.f, { big: talk.big, hook: vt, duration: st.file.duration, music, keepAudio: st.music === 'original' }, t => setP(0.05, t + ' – bitte App geöffnet lassen'));
           else st.media.blob = await videoWithText(st.file.f, { text: vt, duration: st.file.duration, music, keepAudio: st.music === 'original', top: !!talk }, t => setP(0.05, t));
+          if (talk && st.music === 'original' && $('#a_bed')?.checked) st.media.blob = await addMusicBed(st.media.blob, $('#a_bed').dataset.t, st.file.duration, t => setP(0.05, t));
           const r = await uploadVideo(set.id, st.media.blob, st.media.duration, st.media.original ? 'original' : 'auto', p => setP(p * 0.9, `Video wird hochgeladen … ${Math.round(p * 100)} %`));
           media_id = r.id;
         } else {
