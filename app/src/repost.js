@@ -58,7 +58,7 @@ export async function repostHandler(request, env, ctx, renderPending) {
 /** Cron: neue Feed-Beiträge am nächsten Tag automatisch in der Story teilen (abschaltbar) */
 export async function autoRepost(env) {
   if ((await getSetting(env, 'auto_repost', '1')) === '0') return 0;
-  const { results } = await env.DB.prepare(`SELECT ig_media_id FROM posts p WHERE p.status = 'veroeffentlicht' AND p.kind IN ('carousel','image','reel')
+  const { results } = await env.DB.prepare(`SELECT ig_media_id FROM posts p WHERE p.status = 'veroeffentlicht' AND p.kind IN ('carousel','image','reel') AND COALESCE(p.trial, 0) = 0
     AND p.ig_media_id IS NOT NULL AND p.published_at >= ? AND NOT EXISTS (SELECT 1 FROM posts r WHERE r.repost_of = p.ig_media_id)`)
     .bind(new Date(Date.now() - 2 * 864e5).toISOString()).all();
   let n = 0;

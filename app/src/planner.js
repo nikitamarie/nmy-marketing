@@ -100,6 +100,12 @@ export async function insertPost(env, p) {
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(p.id, p.kind, p.status || 'render', p.treatment || null, p.set_id || null, p.topic || null,
     p.job ? JSON.stringify(p.job) : null, p.video_key || null, p.caption || null, p.scheduled_at, aiText, aiImage || (p.aiImage ? 1 : 0), p.manual, p.aktion_id || null, p.repost_of || null).run();
   if (captionJob) await env.DB.prepare('UPDATE posts SET caption_job = ? WHERE id = ?').bind(captionJob, p.id).run();
+  // Jedes 2. automatisch gepostete Reel als Test-Reel: zuerst Nicht-Followern in der Region zeigen (viele alte Follower sind inaktiv/Ausland)
+  if (p.kind === 'reel' && !p.manual) {
+    const n = Number(await getSetting(env, 'trial_toggle', '0'));
+    await setSetting(env, 'trial_toggle', String(n + 1));
+    if (n % 2 === 1) await env.DB.prepare('UPDATE posts SET trial = 1 WHERE id = ?').bind(p.id).run();
+  }
   return p.id;
 }
 

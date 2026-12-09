@@ -4,7 +4,7 @@ import { isAuthed, login, logout, changePassword } from './auth.js';
 import { createSet, uploadPhoto, mpuStart, mpuPart, mpuComplete, deleteSet, listSets, serveFile, serveSigned, storageUsed, cleanup, STORAGE_LIMIT } from './media.js';
 import { planFromSet, autofill, improveCaptions } from './planner.js';
 import { renderPending } from './render.js';
-import { oauthStart, oauthCallback, publishDue, syncInsights, refreshTokenIfNeeded, saveManualToken, status as igStatus } from './instagram.js';
+import { oauthStart, oauthCallback, publishDue, syncInsights, syncAudience, refreshTokenIfNeeded, saveManualToken, status as igStatus } from './instagram.js';
 import { bioGo } from './bio.js';
 import { bioPageV2, bioImage } from './biopage.js';
 import { bioPageV3 } from './biopage3.js';
@@ -181,7 +181,7 @@ async function api(request, env, ctx, url) {
   if (p === '/api/analyse' && m === 'POST') return runAnalysis(env);
   if (p === '/api/trends' && m === 'POST') return runTrends(env);
   if (p === '/api/filmideen' && m === 'POST') return runFilmIdeas(env);
-  if (p === '/api/instagram/sync' && m === 'POST') return json({ synced: await syncInsights(env) });
+  if (p === '/api/instagram/sync' && m === 'POST') { const synced = await syncInsights(env); await syncAudience(env).catch(() => {}); return json({ synced }); }
 
   if (p === '/api/instagram') return igStatus(env);
   if (p === '/api/instagram/token' && m === 'POST') return saveManualToken(request, env);
@@ -247,9 +247,10 @@ export default {
       await setSetting(env, 'force_autofill', null);
       steps.push(['auffüllen (sofort)', () => autofill(env)]);
     }
+    if (await getSetting(env, 'force_audience')) { await setSetting(env, 'force_audience', null); steps.push(['zielgruppe (sofort)', () => syncAudience(env)]); }
     // einmal täglich um ca. 6 Uhr: Plan auffüllen, Kennzahlen holen, Token erneuern
     if (now.hh === 6 && now.mm < 15) {
-      steps.push(['aufräumen', () => cleanup(env)], ['auffüllen', () => autofill(env)], ['kennzahlen', () => syncInsights(env)], ['token', () => refreshTokenIfNeeded(env)]);
+      steps.push(['aufräumen', () => cleanup(env)], ['auffüllen', () => autofill(env)], ['kennzahlen', () => syncInsights(env)], ['zielgruppe', () => syncAudience(env)], ['token', () => refreshTokenIfNeeded(env)]);
       if (now.dow === 1) steps.push(['trends', () => runTrends(env)], ['filmideen', () => runFilmIdeas(env)]);
       if (now.dow === 0) steps.push(['analyse', () => runAnalysis(env)]);
     }

@@ -20,7 +20,7 @@ export const TREATMENTS = {
     ],
     sub: 'Weiche, pudrige Augenbrauen – passend zu deinem Gesicht.',
     healed: 'Frisch gestochen wirkt die Farbe kräftiger – nach ca. 4 Wochen zeigt sich das **abgeheilte Ergebnis**.',
-    tags: ['#powderbrows', '#ombrebrows', '#permanentmakeup', '#pmu', '#augenbrauen'],
+    tags: ['#powderbrowshamburg', '#permanentmakeuphamburg', '#augenbrauen'],
   },
   'lip-blush': {
     label: 'Lip Blush',
@@ -39,7 +39,7 @@ export const TREATMENTS = {
     ],
     sub: 'Natürliche Lippenfarbe und eine harmonischere Kontur.',
     healed: 'Direkt nach der Behandlung ist die Farbe intensiver – abgeheilt wirkt sie **weich und natürlich**.',
-    tags: ['#lipblush', '#aquarelllips', '#permanentmakeup', '#pmu', '#lippen'],
+    tags: ['#lipblushhamburg', '#permanentmakeuphamburg', '#lippenpigmentierung'],
   },
   lashlifting: {
     label: 'Lashlifting',
@@ -53,7 +53,7 @@ export const TREATMENTS = {
     hooks: ['Offener Blick – _ohne Extensions._', 'Schwung für deine _Naturwimpern._', 'Wach aussehen, ganz natürlich.'],
     sub: 'Natürlicher Schwung für deine eigenen Wimpern.',
     healed: '',
-    tags: ['#lashlifting', '#wimpernlifting', '#lashes', '#naturalbeauty'],
+    tags: ['#lashliftinghamburg', '#wimpernlifting', '#naturwimpern'],
   },
   browlifting: {
     label: 'Browlifting',
@@ -63,7 +63,7 @@ export const TREATMENTS = {
     hooks: ['Gepflegte Brauen – _ganz ohne Nadel._', 'Form und Fülle für deine Brauen.'],
     sub: 'Geordnete, gepflegte Brauen.',
     healed: '',
-    tags: ['#browlifting', '#augenbrauen', '#browlift'],
+    tags: ['#browliftinghamburg', '#augenbrauenlifting', '#augenbrauen'],
   },
   microneedling: {
     label: 'Microneedling',
@@ -77,7 +77,7 @@ export const TREATMENTS = {
     hooks: ['Für einen _frischeren_ Teint.', 'Haut, die gleichmäßiger wirkt.'],
     sub: 'Kosmetische Behandlung für ein frischeres Hautbild.',
     healed: '',
-    tags: ['#microneedling', '#skincare', '#gesichtsbehandlung'],
+    tags: ['#microneedlinghamburg', '#gesichtsbehandlung', '#hautpflege'],
   },
 };
 
@@ -201,10 +201,11 @@ export const EVERGREEN_CAROUSELS = [
 
 export const CTA_TEXT = 'Wenn du dich dafür interessierst: Freie Termine findest du über den Link in meiner Bio – und Fragen beantworte ich dir gern per WhatsApp.';
 
-// Instagram empfiehlt wenige, passende Hashtags: 3 Nische + 2 lokal (lokal rotierend für mehr regionale Reichweite)
-const LOCAL_ROTATION = ['#meckelfeld', '#harburg', '#pmuhamburg', '#landkreisharburg', '#buchholzindernordheide', '#winsenluhe', '#hamburgsued'];
+// Wenige, passende Hashtags – bewusst deutsch/regional: 3 Behandlung+Hamburg + Seevetal + 1 Ort rotierend.
+// Keine internationalen Sammel-Hashtags (#pmu, #ombrebrows, #pmuartist): die ziehen v. a. ausländische PMU-Konten an, die nie buchen.
+const LOCAL_ROTATION = ['#meckelfeld', '#harburg', '#hamburgsued', '#landkreisharburg', '#buchholzindernordheide', '#winsenluhe', '#neuwulmstorf'];
 export function hashtags(treatment) {
-  const t = TREATMENTS[treatment]?.tags || ['#permanentmakeup', '#pmu'];
+  const t = TREATMENTS[treatment]?.tags || ['#permanentmakeuphamburg'];
   const local = LOCAL_ROTATION[Math.floor(Math.random() * LOCAL_ROTATION.length)];
   return [...t.slice(0, 3), '#seevetal', local].join(' ');
 }

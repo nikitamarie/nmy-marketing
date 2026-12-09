@@ -154,7 +154,15 @@ async function createContainer(env, origin, post) {
   }
   if (post.kind === 'story' && post.video_key) return create({ media_type: 'STORIES', video_url: await urlOf(post.video_key), ...ai });
   if (post.kind === 'story') return create({ media_type: 'STORIES', image_url: await urlOf(keys[0]), ...ai });
-  if (post.kind === 'reel') return create({ media_type: 'REELS', video_url: await urlOf(post.video_key), caption, share_to_feed: 'true', ...(keys[0] ? { cover_url: await urlOf(keys[0]) } : {}), ...ai });
+  if (post.kind === 'reel') {
+    const reel = { media_type: 'REELS', video_url: await urlOf(post.video_key), caption, share_to_feed: 'true', ...(keys[0] ? { cover_url: await urlOf(keys[0]) } : {}), ...ai };
+    // Test-Reel: erst Nicht-Followern zeigen (viele alte Follower sind inaktive Auslandskonten); gut laufende Reels gibt Instagram automatisch frei
+    if (post.trial) {
+      try { return await create({ ...reel, trial_params: JSON.stringify({ graduation_strategy: 'SS_PERFORMANCE' }) }); }
+      catch (e) { if (!/trial/i.test(e.message)) throw e; console.log('Test-Reel nicht möglich, normal veröffentlicht:', e.message); await env.DB.prepare('UPDATE posts SET trial = 0 WHERE id = ?').bind(post.id).run(); }
+    }
+    return create(reel);
+  }
   if (keys.length === 1) return create({ image_url: await urlOf(keys[0]), caption, alt_text: alt, ...ai });
   const children = [];
   for (const k of keys.slice(0, 10)) children.push(await create({ image_url: await urlOf(k), is_carousel_item: 'true', alt_text: alt }));
@@ -256,6 +264,33 @@ export async function syncInsights(env) {
       .bind(day, acc.followers_count ?? null, daily.reach, daily.profile_views, daily.website_clicks).run();
   } catch (e) { console.log('Konto-Insights:', e.message); }
   return n;
+}
+
+// ---------- Zielgruppe (Länder, Städte, Alter, Geschlecht) ----------
+export async function syncAudience(env) {
+  const me = await getSetting(env, 'ig_user_id');
+  if (!me) return 0;
+  const out = { at: new Date().toISOString(), errors: {} };
+  const parse = d => Object.fromEntries((d.data?.[0]?.total_value?.breakdowns?.[0]?.results || []).map(r => [r.dimension_values.join(' · '), r.value]));
+  const jobs = [['follower', 'follower_demographics', null]];
+  for (const tf of ['this_month', 'this_week']) jobs.push([`engaged_${tf}`, 'engaged_audience_demographics', tf], [`reached_${tf}`, 'reached_audience_demographics', tf]);
+  for (const [name, metric, timeframe] of jobs) {
+    out[name] = {};
+    for (const breakdown of ['country', 'city', 'age', 'gender']) {
+      try { out[name][breakdown] = parse(await igFetch(env, `${me}/insights`, { metric, period: 'lifetime', metric_type: 'total_value', breakdown, ...(timeframe ? { timeframe } : {}) })); }
+      catch (e) { out.errors[`${name}.${breakdown}`] = String(e.message).slice(0, 200); }
+    }
+  }
+  // Reichweite: Follower vs. Nicht-Follower und nach Format (letzte 28 Tage)
+  const since = Math.floor(Date.now() / 1000) - 28 * 86400, until = Math.floor(Date.now() / 1000);
+  for (const breakdown of ['follow_type', 'media_product_type']) {
+    try { out[`reach_${breakdown}`] = parse(await igFetch(env, `${me}/insights`, { metric: 'reach', period: 'day', metric_type: 'total_value', breakdown, since: String(since), until: String(until) })); }
+    catch (e) { out.errors[`reach.${breakdown}`] = String(e.message).slice(0, 200); }
+  }
+  try { const d = await igFetch(env, `${me}/insights`, { metric: 'follows_and_unfollows', period: 'day', metric_type: 'total_value', breakdown: 'follow_type', since: String(since), until: String(until) }); out.follows_28d = parse(d); }
+  catch (e) { out.errors.follows = String(e.message).slice(0, 200); }
+  await setSetting(env, 'ig_audience', JSON.stringify(out));
+  return 1;
 }
 
 export async function status(env) {
