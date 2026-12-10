@@ -1,5 +1,5 @@
 import { correctPhoto } from './photo.js';
-import { muteVideo, combineBeforeAfter, videoWithText, frameFromVideo, TRACKS, trackFor, addMusicBed, behindSupported, behindPreview, behindVideo } from './video.js';
+import { muteVideo, combineBeforeAfter, videoWithText, frameFromVideo, TRACKS, trackFor, nextMusic, addMusicBed, behindSupported, behindPreview, behindVideo } from './video.js';
 
 // Fehler vom Handy an die App melden (nur Fehlertext, keine Bilder/Daten) – damit Probleme nachvollziehbar sind
 function logError(msg) { try { fetch('/api/clientlog', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ msg: String(msg).slice(0, 400), ua: navigator.userAgent.slice(0, 160) }) }).catch(() => {}); } catch {} }
@@ -259,7 +259,7 @@ async function viewUpload() {
   const slots = own ? OWN_SLOTS : SLOTS;
   const MUSIC = TRACKS.filter(t => approved.includes(t.id));
   // Standard: freigegebene NMY-Musik passend zum Thema (läuft automatisch) – sonst Trend-Sound selbst in Instagram wählen
-  const autoTrack = t => { const id = trackFor(own ? 'studio' : t); return approved.includes(id) ? id : 'trend'; };
+  const autoTrack = (t, ba = false) => trackFor(own ? 'studio' : t, { ba, approved }) || 'trend';
   const state = { treatment: 'powder-brows', files: {}, originals: {}, smooth: false, edit: false, music: autoTrack('powder-brows'), musicAuto: true, ba: {}, baLabel: 'Direkt danach' };
   view.innerHTML = `
     <p class="label">Neues Material</p>
@@ -373,8 +373,9 @@ async function viewUpload() {
     const tags = ['vb', 'va'].map(k => view.querySelector(`[data-ba="${k}"] .tag`));
     const say = t => tags.forEach(x => x && (x.textContent = t));
     $('#go').disabled = true;
-    if (state.musicAuto && approved.includes('glow') && state.music !== 'glow') { // Vorher/Nachher-Reveal → „Glow“
-      state.music = 'glow'; view.querySelectorAll('#tracks .chip').forEach(c => c.setAttribute('aria-pressed', c.dataset.t === 'glow')); setPreview();
+    const baTrack = autoTrack(state.treatment, true); // Vorher/Nachher-Reveal → „Kino“ oder „Glow“
+    if (state.musicAuto && baTrack !== 'trend' && state.music !== baTrack) {
+      state.music = baTrack; view.querySelectorAll('#tracks .chip').forEach(c => c.setAttribute('aria-pressed', c.dataset.t === baTrack)); setPreview();
     }
     const music = state.music && state.music !== 'trend' ? state.music : null;
     const out = await combineBeforeAfter(vb.f, va.f, { durBefore: vb.duration, durAfter: va.duration, afterLabel: state.baLabel, music, text: vtext(), label: TREATMENTS[state.treatment] }, say);
@@ -399,7 +400,7 @@ async function viewUpload() {
   $('#edit').onchange = () => { state.edit = $('#edit').checked; $('#smoothbox').hidden = !state.edit; reprocessAll(); };
   const setPreview = () => {
     const a = $('#preview'); const real = state.music && state.music !== 'trend';
-    if (real) { a.src = `/musik/${state.music}.m4a`; a.hidden = false; } else { a.removeAttribute('src'); a.hidden = true; }
+    if (real) { a.src = `/musik/${state.music}.m4a?v=2`; a.hidden = false; } else { a.removeAttribute('src'); a.hidden = true; }
     $('#trendinfo').hidden = state.music !== 'trend';
   };
   setPreview();
@@ -525,6 +526,7 @@ async function viewUpload() {
       setP(0.9, 'Beiträge werden erstellt …');
       const r = await post(`/api/sets/${set.id}/planen`, { manual: !!state.files.video && state.music === 'trend', coverText: vtext(), ba: !!state.files.video?.ba });
       setP(1, 'Fertig!');
+      if (state.files.video && state.musicAuto && state.music && state.music !== 'trend') nextMusic(); // nächstes Mal ein anderer passender Titel
       toast(`${r.created.length} Beiträge erstellt und eingeplant.`, 4500);
       setTimeout(() => (location.hash = '#plan'), 900);
     } catch (e) {
@@ -661,10 +663,10 @@ async function viewAktion() {
       <input type="checkbox" id="a_behind" ${ok ? 'checked' : 'disabled'}><span><b>Text hinter dir</b> (wie in CapCut) – „${esc(talk.big)}“ steht groß hinter dir, der Hook-Text unten bleibt voll lesbar.
       <br><span class="muted small">${ok ? 'Die App prüft jeden Buchstaben: Verdeckst du zu viel, lässt sie das große Wort weg – nie über dein Gesicht.' : 'Dieses Handy kann den Effekt leider nicht (iPhone ab iOS 16.4 nötig).'}</span></span></label>
       <div id="a_bprev" hidden style="margin-top:10px"><img alt="Vorschau" style="width:100%;max-width:260px;border-radius:12px;display:block"><p class="muted small" id="a_bprevtxt" style="margin-top:6px"></p></div>`);
-    const bed = trackFor(talk.t, { format: talk.format }), bedName = TRACKS.find(t => t.id === bed)?.name;
+    const bed = trackFor(talk.t, { format: talk.format, approved }), bedName = TRACKS.find(t => t.id === bed)?.name;
     if (MUSIC.some(t => t.id === bed)) $('#a_behindbox').insertAdjacentHTML('afterend', `<label class="check" id="a_bedbox" style="background:var(--card);border:1px solid var(--line);margin-top:10px">
       <input type="checkbox" id="a_bed" checked data-t="${bed}"><span><b>Leise Musik unter deiner Stimme</b> – „${esc(bedName)}“, passend zum Thema. Deine Stimme bleibt voll verständlich.
-      <br><audio controls preload="none" src="/musik/${bed}.m4a" style="width:100%;margin-top:6px"></audio></span></label>`);
+      <br><audio controls preload="none" src="/musik/${bed}.m4a?v=2" style="width:100%;margin-top:6px"></audio></span></label>`);
     $('#a_behind').onchange = () => behindPrev();
     $('#a_vtext').addEventListener('change', () => behindPrev());
   }
@@ -748,6 +750,7 @@ async function viewAktion() {
     const prog = $('#a_prog'); prog.hidden = false;
     const bar = prog.querySelector('.progress div'), txt = $('#a_progtxt');
     const setP = (p, t) => { bar.style.width = Math.round(p * 100) + '%'; txt.textContent = t; };
+    let music0 = null;
     try {
       let media_id = null;
       if (st.content !== 'text') {
@@ -755,7 +758,7 @@ async function viewAktion() {
         if (st.content === 'video') {
           // Text immer einblenden (über die ganze Länge)
           const vt = ($('#a_vtext').value || $('#a_title').value).trim();
-          const music = st.music && st.music !== 'trend' && st.music !== 'original' ? st.music : null;
+          const music = st.music && st.music !== 'trend' && st.music !== 'original' ? st.music : null; music0 = music;
           if (talk && $('#a_behind')?.checked) st.media.blob = await behindVideo(st.file.f, { big: talk.big, hook: vt, duration: st.file.duration, music, keepAudio: st.music === 'original' }, t => setP(0.05, t + ' – bitte App geöffnet lassen'));
           else st.media.blob = await videoWithText(st.file.f, { text: vt, duration: st.file.duration, music, keepAudio: st.music === 'original', top: !!talk }, t => setP(0.05, t));
           if (talk && st.music === 'original' && $('#a_bed')?.checked) st.media.blob = await addMusicBed(st.media.blob, $('#a_bed').dataset.t, st.file.duration, t => setP(0.05, t));
@@ -776,6 +779,7 @@ async function viewAktion() {
       });
       setP(1, 'Fertig!');
       if (talk) await post('/api/sprechreels/' + talk.id, { done: true }).catch(() => {});
+      if (st.content === 'video' && (music0 || $('#a_bed')?.checked)) nextMusic();
       toast(`Aktion eingeplant: ${r.posts}× – du bekommst jeweils eine E-Mail, wenn es online ist.`, 5000);
       setTimeout(() => (location.hash = '#plan'), 900);
     } catch (e) { toast('Fehler: ' + e.message, 7000); btn.disabled = false; }
@@ -1226,10 +1230,10 @@ async function viewSettings() {
       ${toggle('auto_reply', s.auto_reply !== 'aus', 'Kommentare automatisch beantworten', '2× täglich (12 und 19 Uhr). Kurz, persönlich, in Du-Form – Fragen werden auf den Link in der Bio gelenkt. Kritik und heikle Themen beantwortet die App nicht, du bekommst stattdessen eine Nachricht. Alle Antworten siehst du unter „Kundinnen“.')}`)}
 
     ${group('musik', 'music', 'Musik', `<span class="muted small">${approved.length} von ${TRACKS.length} Titeln freigegeben</span>`, `
-      <p class="muted small" style="margin-top:12px">Eigens für NMY komponiert, frei von fremden Rechten. Erst anhören – nur freigegebene Titel nutzt die App für deine Videos.</p>
-      ${TRACKS.map(t => `<div style="margin:14px 0"><div class="row between"><b class="small">${t.name}</b>
+      <p class="muted small" style="margin-top:12px">Eigens für NMY komponiert, frei von fremden Rechten – 10 Titel in 10 verschiedenen Stilen. Die App wählt automatisch einen passenden zum Thema und wechselt ab, damit nicht jedes Reel gleich klingt. Nur freigegebene Titel werden genutzt.</p>
+      ${TRACKS.map(t => `<div style="margin:14px 0"><div class="row between"><span class="small"><b>${t.name}</b><br><span class="muted">${t.mood}</span></span>
         <label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-track="${t.id}" ${approved.includes(t.id) ? 'checked' : ''} style="width:22px;height:22px;accent-color:var(--ink)">freigegeben</label></div>
-        <audio controls preload="none" src="/musik/${t.id}.m4a" style="width:100%;margin-top:6px"></audio></div>`).join('')}
+        <audio controls preload="none" src="/musik/${t.id}.m4a?v=2" style="width:100%;margin-top:6px"></audio></div>`).join('')}
       <p class="muted small">Trend-Musik: beim Video-Upload „Trend-Sound in Instagram“ wählen und den Sound dort selbst aussuchen.</p>`)}
 
     ${group('konto', 'user', 'Konto & Kosten', `<span class="muted small">0 € · ${(st.used / 1024 ** 3).toLocaleString('de-DE', { maximumFractionDigits: 1 })} von 8 GB Speicher</span>`, `

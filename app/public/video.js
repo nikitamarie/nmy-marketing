@@ -27,17 +27,43 @@ function load() {
 // Zeitlimit: hängt ein Schritt auf dem Handy, geht es mit dem Ersatzwert weiter (nie endlos „lädt …“)
 const withTimeout = (p, ms, fallback) => Promise.race([p, new Promise(r => setTimeout(() => r(fallback), ms))]);
 
-// Eigene NMY-Musik (scripts/musik.py, per Code komponiert, lizenzfrei) – jede mit eigener Stimmung
+// Eigene NMY-Musik (scripts/musik2.py, per Code komponiert, Soundfont FluidR3 GM unter MIT-Lizenz → frei von fremden Rechten)
+// Jeder Titel hat ein eigenes Genre, Tempo und eigene Instrumente, damit die Reels nicht alle gleich klingen.
 export const TRACKS = [
-  { id: 'ruhe', name: 'Ruhe', mood: 'ruhig & vertrauensvoll' }, { id: 'seide', name: 'Seide', mood: 'weich & elegant' },
-  { id: 'morgenlicht', name: 'Morgenlicht', mood: 'hell & frisch' }, { id: 'glow', name: 'Glow', mood: 'strahlend, für Ergebnisse' },
+  { id: 'glow', name: 'Glow', mood: 'Soft House · 120 BPM – strahlend, für Ergebnisse' },
+  { id: 'kino', name: 'Kino', mood: 'Cinematic Streicher · 84 BPM – großer Vorher/Nachher-Moment' },
+  { id: 'seide', name: 'Seide', mood: 'Lo-fi Chillhop · 82 BPM – weich & elegant' },
+  { id: 'samt', name: 'Samt', mood: 'R&B Slow Jam · 70 BPM – sinnlich, für Lippen' },
+  { id: 'morgenlicht', name: 'Morgenlicht', mood: 'Akustik-Pop mit Gitarre · 100 BPM – hell & frisch' },
+  { id: 'sonne', name: 'Sonne', mood: 'Tropical Pop mit Marimba · 104 BPM – leicht & sommerlich' },
+  { id: 'atelier', name: 'Atelier', mood: 'Pizzicato & Marimba · 112 BPM – verspielt, für Tipps' },
+  { id: 'cafe', name: 'Café', mood: 'Bossa Nova · 132 BPM – entspannt, Studio-Alltag' },
+  { id: 'harfe', name: 'Harfe', mood: 'Harfe & Flöte · 72 BPM – Spa, Pflege & Heilung' },
+  { id: 'ruhe', name: 'Ruhe', mood: 'Klavier & Streicher · 68 BPM – ruhig & vertrauensvoll' },
 ];
 
-/** Passende Musik zum Thema: Vorher/Nachher → Glow, Lippen → Seide, Brauen → Morgenlicht, Vertrauen/Studio → Ruhe */
-export function trackFor(treatment, { ba = false, format = '' } = {}) {
-  if (ba || /vorher|nachher/i.test(format)) return 'glow';
-  if (treatment === 'studio' || /persönlich|vertrauen|ehrlich/i.test(format)) return 'ruhe';
-  return { 'lip-blush': 'seide', 'powder-brows': 'morgenlicht', browlifting: 'morgenlicht', lashlifting: 'seide', microneedling: 'glow' }[treatment] || 'ruhe';
+// Mehrere passende Titel pro Thema – die App wechselt ab, damit nicht jedes Reel gleich klingt
+const POOLS = {
+  ba: ['kino', 'glow'], 'lip-blush': ['samt', 'seide'], 'powder-brows': ['morgenlicht', 'glow', 'sonne'],
+  browlifting: ['morgenlicht', 'sonne'], lashlifting: ['sonne', 'seide'], microneedling: ['harfe', 'ruhe'],
+  wissen: ['atelier', 'cafe'], studio: ['cafe', 'ruhe'], vertrauen: ['ruhe', 'harfe'],
+};
+let rot = 0;
+try { rot = Number(localStorage.getItem('nmy_music_rot')) || 0; } catch { /* privates Fenster */ }
+
+/** Nach jedem fertigen Video mit Musik: beim nächsten Mal kommt der nächste passende Titel dran */
+export function nextMusic() { rot++; try { localStorage.setItem('nmy_music_rot', String(rot)); } catch { /* egal */ } }
+
+/** Passende Musik zum Thema. Mit approved = nur freigegebene Titel. */
+export function trackFor(treatment, { ba = false, format = '', approved = null } = {}) {
+  let key = treatment in POOLS ? treatment : 'studio';
+  if (ba || /vorher|nachher/i.test(format)) key = 'ba';
+  else if (/ehrlich|vertrauen|mythos/i.test(format)) key = 'vertrauen';
+  else if (/tipps|wissen|erklärt|ablauf|frage/i.test(format) && treatment !== 'lip-blush') key = 'wissen';
+  else if (/persönlich|behind/i.test(format)) key = 'studio';
+  const pool = POOLS[key].filter(id => !approved || approved.includes(id));
+  if (!pool.length) return approved ? (approved.find(id => TRACKS.some(t => t.id === id)) || null) : 'ruhe';
+  return pool[rot % pool.length];
 }
 
 /** Leise Musik UNTER deine Stimme legen (Stimme bleibt voll, Musik ca. 10 %, weich ein- und ausgeblendet) */
@@ -47,7 +73,7 @@ export async function addMusicBed(file, music, duration = null, onStatus = () =>
   const ff = await load();
   const d = Math.min(Number(duration) || 15, 90);
   await ff.writeFile('mb.in', await fetchFile(file));
-  await ff.writeFile('bed.m4a', await fetchFile(`/musik/${music}.m4a`));
+  await ff.writeFile('bed.m4a', await fetchFile(`/musik/${music}.m4a?v=2`));
   const fade = Math.max(0, d - 1.5).toFixed(2);
   // amix halbiert jede Spur → danach ×2, damit die Stimme so laut bleibt wie vorher
   const code = await ff.exec(['-i', 'mb.in', '-stream_loop', '-1', '-i', 'bed.m4a', '-filter_complex',
@@ -92,7 +118,7 @@ export async function muteVideo(file, onStatus = () => {}, { music = null, durat
   if (/Audio:/i.test(check)) throw new Error('Tonspur noch vorhanden');
   if (music) {
     onStatus('Musik wird unterlegt …');
-    await ff.writeFile('music.m4a', await fetchFile(`/musik/${music}.m4a`));
+    await ff.writeFile('music.m4a', await fetchFile(`/musik/${music}.m4a?v=2`));
     const d = Number(duration) || 15;
     const fade = `afade=t=in:d=0.8,afade=t=out:st=${Math.max(0.5, d - 1.5).toFixed(2)}:d=1.5`;
     const mc = await ff.exec(['-i', 'out.mp4', '-stream_loop', '-1', '-i', 'music.m4a', '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy',
