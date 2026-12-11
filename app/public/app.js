@@ -51,6 +51,7 @@ function showLogin() {
 const ICON = {
   upload: '<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>',
   person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5"/>',
   star: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
   chat: '<path d="M20.5 12a8.5 8.5 0 0 1-12.6 7.4L3.5 20.5l1.1-4.2A8.5 8.5 0 1 1 20.5 12z"/>',
@@ -133,6 +134,7 @@ async function viewHeute() {
       <a class="tile" href="#aktion">${ico('calendar')}<b>Eigene Aktion</b><span>z. B. Black Friday</span></a>
       <a class="tile" href="#bewertung">${ico('star')}<b>Bewertung anfragen</b><span>QR-Code oder WhatsApp</span></a>
       <button class="tile" id="wa">${ico('plusChat')}<b>Buchung eintragen</b><span>per WhatsApp oder Telefon</span></button>
+      <a class="tile" href="#skripte" style="grid-column:span 2">${ico('mic')}<b>Reel-Skripte</b><span>Fertige Texte für Reels, in denen du sprichst</span></a>
     </div>
 
     ${secHead('Letzte 30 Tage', '#analyse', 'Analyse ›')}
@@ -159,10 +161,11 @@ async function viewNeu() {
     <h1>Was möchtest du <i>zeigen?</i></h1>
     <p class="lead">Du wählst das Material – Bearbeitung, Caption, Hashtags und die beste Sendezeit übernimmt die App.</p>
     ${choice('#hochladen', 'upload', 'Kundinnen-Ergebnis', 'Vorher-/Nachher-Fotos oder Videos. Daraus entstehen Beitrag, Reel und Story.', true)}
+    ${choice('#skripte', 'mic', 'Reel-Skripte', `${(tr.reels || []).length} Skripte zum Einsprechen – mit Hooks, Punkten und Abschluss.`)}
     ${choice('#hochladen?modus=eigen', 'person', 'Ich & Homestudio', 'Fotos von dir oder deinem Studio für einen persönlichen Beitrag.')}
     ${choice('#aktion', 'calendar', 'Eigene Aktion', 'Dein Bild, Video oder Text an festen Tagen – z. B. Black Friday.')}
     ${choice('#plan?scope=online', 'share', 'Beitrag in Story teilen', 'Einen deiner Instagram-Beiträge erneut in der Story zeigen.')}
-    ${secHead('Sprech-Reels <i>du vor der Kamera</i>')}
+    ${secHead('Sprech-Reels <i>du vor der Kamera</i>', '#skripte', 'Alle Skripte ›')}
     <p class="muted small" style="margin:-4px 0 10px">Fertige Skripte zum Einsprechen – je 3 Hooks zur Wahl. Die App merkt sich, welche Hook-Art bei dir die meiste Reichweite bringt, und empfiehlt sie dann zuerst. Ca. 20–40 Sekunden, am Stück gefilmt.</p>
     <div id="talk"></div>
     <div class="row" style="gap:8px;margin-top:8px"><button class="btn sm" id="talkmore">↻ Andere Vorschläge</button></div>
@@ -182,48 +185,84 @@ async function viewNeu() {
       ? `<p class="muted small">Reels bringen die meiste Reichweite. Einfach beim nächsten Termin filmen und hochladen.</p><pre class="ai" style="margin-top:8px">${esc(f.content)}</pre>`
       : '<p class="muted small">Kommen jeden Dienstag automatisch (sobald der Gemini-Schlüssel eingetragen ist).</p>'}
       <button class="btn sm" id="fi" style="margin-top:10px">Neue Ideen</button></div>`;
-  // Sprech-Reels: 2 Skripte zeigen, „Andere Vorschläge“ blättert weiter; je Skript 3 Hooks zur Wahl
-  const reels = tr.reels || []; let at = 0; const chosen = {};
-  const hookOf = r => r.hooks.find(x => x.type === chosen[r.id]) || r.hooks[0];
-  const learned = tr.hookStats?.learned;
-  const showTalk = () => {
-    const box = $('#talk'); if (!reels.length) { box.innerHTML = '<div class="card empty">Gerade keine Skripte verfügbar.</div>'; return; }
-    const pick = [0, 1].map(i => reels[(at + i) % reels.length]).filter((r, i, a) => a.indexOf(r) === i);
-    box.innerHTML = pick.map(r => { const hk = hookOf(r); return `<details class="card talk" data-id="${r.id}">
-      <summary><span class="label">${esc(r.format)} · ${esc(r.treatment)}${r.done ? ' · <span class="up">gefilmt ✓</span>' : ''}</span>
-        <b class="tt">${esc(r.title)}</b><span class="hook">„${esc(hk.say)}“</span><span class="more small muted">3 Hooks & Skript ansehen ›</span></summary>
-      <div class="sbody">
-        <span class="k">1 · Wähle deinen Hook – ab der ersten Sekunde sagen</span>
-        <div class="hooks">${r.hooks.map(x => `<button class="hk" data-t="${x.type}" aria-pressed="${x === hk}">
-          <span class="ht">${esc(x.label)}${x.best ? ` · <b>★ ${learned ? 'bei dir am stärksten' : 'Empfehlung'}</b>` : ''}${x.avg != null ? ` · Ø ${x.avg} Reichweite` : ''}</span>
-          <span class="hs">${esc(x.say)}</span><span class="hv">Im Video: ${esc(x.text.replace(/_/g, ''))}</span></button>`).join('')}</div>
-        <span class="k" style="margin-top:14px">2 · Deine Punkte</span>
-        <ol class="script">${r.points.map(x => `<li>${esc(x)}</li>`).join('')}</ol>
-        <p class="say"><span class="k">3 · Abschluss</span>${esc(r.close)}</p></div>
-      <p class="small"><span class="k">Effekt „Text hinter dir“</span>Großes Wort hinter dir: <b>${esc(r.big)}</b></p>
-      <p class="small muted"><span class="k">Filmtipp</span>${esc(r.tip)}</p>
-      <div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap">
-        <a class="btn primary sm" href="#aktion?sprech=${r.id}&h=${hk.type}">Video hochladen & einplanen</a>
-        <button class="btn sm" data-done="${r.done ? 0 : 1}">${r.done ? 'Doch nicht gefilmt' : 'Schon gefilmt ✓'}</button></div>
-    </details>`; }).join('');
-    box.querySelectorAll('.hk').forEach(b => (b.onclick = e => {
-      e.preventDefault();
-      const card = b.closest('.talk'), r = reels.find(x => x.id === card.dataset.id);
-      chosen[r.id] = b.dataset.t; const hk = hookOf(r);
-      card.querySelectorAll('.hk').forEach(x => x.setAttribute('aria-pressed', x === b));
-      card.querySelector('summary .hook').textContent = `„${hk.say}“`;
-      card.querySelector('a.btn.primary').href = `#aktion?sprech=${r.id}&h=${hk.type}`;
-    }));
-    box.querySelectorAll('[data-done]').forEach(b => (b.onclick = async () => {
-      const id = b.closest('.talk').dataset.id, on = b.dataset.done === '1';
-      await post('/api/sprechreels/' + id, { done: on });
-      const r = reels.find(x => x.id === id); r.done = on; toast(on ? 'Als gefilmt markiert – kommt erst später wieder.' : 'Wieder offen'); showTalk();
-    }));
-  };
+  // Sprech-Reels: 2 Skripte als Vorschau – alle Skripte auf der eigenen Seite „Reel-Skripte“
+  const reels = tr.reels || []; let at = 0;
   try { sessionStorage.setItem('nmy_talk', JSON.stringify(reels)); } catch { /* egal */ }
+  const showTalk = () => talkCards($('#talk'), [0, 1].map(i => reels[(at + i) % reels.length]).filter((r, i, a) => r && a.indexOf(r) === i), reels, tr.hookStats?.learned, showTalk);
   showTalk();
   $('#talkmore').onclick = () => { at = (at + 2) % Math.max(1, reels.length); showTalk(); };
   $('#fi').onclick = async () => { $('#fi').disabled = true; $('#fi').textContent = 'Einen Moment …'; try { await post('/api/filmideen'); route(); } catch (e) { toast(e.message, 6000); $('#fi').disabled = false; $('#fi').textContent = 'Neue Ideen'; } };
+}
+
+// ---------------- Reel-Skripte (Sprech-Reels) ----------------
+const TALK_CHOSEN = {};
+function talkCards(box, list, reels, learned, rerender) {
+  if (!list.length) { box.innerHTML = '<div class="card empty">Keine Skripte in dieser Auswahl.</div>'; return; }
+  const hookOf = r => r.hooks.find(x => x.type === TALK_CHOSEN[r.id]) || r.hooks[0];
+  box.innerHTML = list.map(r => { const hk = hookOf(r); return `<details class="card talk" data-id="${r.id}">
+    <summary><span class="label">${esc(r.format)} · ${esc(r.treatment)}${r.done ? ' · <span class="up">gefilmt ✓</span>' : ''}</span>
+      <b class="tt">${esc(r.title)}</b><span class="hook">„${esc(hk.say)}“</span><span class="more small muted">3 Hooks & Skript ansehen ›</span></summary>
+    <div class="sbody">
+      <span class="k">1 · Wähle deinen Hook – ab der ersten Sekunde sagen</span>
+      <div class="hooks">${r.hooks.map(x => `<button class="hk" data-t="${x.type}" aria-pressed="${x === hk}">
+        <span class="ht">${esc(x.label)}${x.best ? ` · <b>★ ${learned ? 'bei dir am stärksten' : 'Empfehlung'}</b>` : ''}${x.avg != null ? ` · Ø ${x.avg} Reichweite` : ''}</span>
+        <span class="hs">${esc(x.say)}</span><span class="hv">Im Video: ${esc(x.text.replace(/_/g, ''))}</span></button>`).join('')}</div>
+      <span class="k" style="margin-top:14px">2 · Deine Punkte</span>
+      <ol class="script">${r.points.map(x => `<li>${esc(x)}</li>`).join('')}</ol>
+      <p class="say"><span class="k">3 · Abschluss</span>${esc(r.close)}</p></div>
+    <p class="small"><span class="k">Effekt „Text hinter dir“</span>Großes Wort hinter dir: <b>${esc(r.big)}</b></p>
+    <p class="small muted"><span class="k">Filmtipp</span>${esc(r.tip)}</p>
+    <div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap">
+      <a class="btn primary sm" href="#aktion?sprech=${r.id}&h=${hk.type}">Video hochladen & einplanen</a>
+      <button class="btn sm" data-done="${r.done ? 0 : 1}">${r.done ? 'Doch nicht gefilmt' : 'Schon gefilmt ✓'}</button></div>
+  </details>`; }).join('');
+  box.querySelectorAll('.hk').forEach(b => (b.onclick = e => {
+    e.preventDefault();
+    const card = b.closest('.talk'), r = reels.find(x => x.id === card.dataset.id);
+    TALK_CHOSEN[r.id] = b.dataset.t; const hk = hookOf(r);
+    card.querySelectorAll('.hk').forEach(x => x.setAttribute('aria-pressed', x === b));
+    card.querySelector('summary .hook').textContent = `„${hk.say}“`;
+    card.querySelector('a.btn.primary').href = `#aktion?sprech=${r.id}&h=${hk.type}`;
+  }));
+  box.querySelectorAll('[data-done]').forEach(b => (b.onclick = async () => {
+    const id = b.closest('.talk').dataset.id, on = b.dataset.done === '1';
+    await post('/api/sprechreels/' + id, { done: on });
+    const r = reels.find(x => x.id === id); r.done = on; toast(on ? 'Als gefilmt markiert – kommt erst später wieder.' : 'Wieder offen'); rerender();
+  }));
+}
+
+async function viewSkripte() {
+  view.innerHTML = LOADING;
+  const tr = await api('/api/sprechreels').catch(() => ({ reels: [] }));
+  const reels = tr.reels || [];
+  try { sessionStorage.setItem('nmy_talk', JSON.stringify(reels)); } catch { /* egal */ }
+  const topics = [...new Set(reels.map(r => r.treatment))];
+  const st = { t: '', open: true };
+  view.innerHTML = `
+    <p class="label">Erstellen</p>
+    <h1>Reel-<i>Skripte</i></h1>
+    <p class="lead">${reels.length} fertige Skripte für Reels, in denen du sprichst – je 3 Hooks zur Wahl, Punkte zum Ablesen und ein starker Abschluss. Ca. 20–40 Sekunden.</p>
+    <div class="chips" id="sk_t"><button class="chip" data-t="" aria-pressed="true">Alle</button>${topics.map(t => `<button class="chip" data-t="${esc(t)}" aria-pressed="false">${esc(t)}</button>`).join('')}</div>
+    <label class="check" style="margin:10px 0 4px"><input type="checkbox" id="sk_open" checked><span>Nur noch nicht gefilmte</span></label>
+    <p class="muted small" id="sk_n" style="margin:6px 0 10px"></p>
+    <div id="sk_list"></div>
+    <details class="card talkguide" style="margin-top:14px"><summary><b>So wirkt dein Sprech-Reel professionell</b></summary>
+      <ul class="small" style="margin:10px 0 0;padding-left:18px;line-height:1.55">
+        <li><b>Licht:</b> Gesicht zum Fenster, Tageslicht von vorn – kein Licht im Rücken.</li>
+        <li><b>Kamera:</b> Handy hochkant, Rückkamera (schärfer), auf Augenhöhe, Linse vorher abwischen.</li>
+        <li><b>Abstand:</b> Kopf bis Brust im Bild, oben etwas Luft – dort steht später der Text.</li>
+        <li><b>Start:</b> Ab der ersten Sekunde sprechen – der erste Satz ist der Hook.</li>
+        <li><b>Für „Text hinter dir“:</b> 1–1,5 m Abstand, über deinem Kopf ein Stück Wand frei lassen.</li>
+        <li><b>Untertitel:</b> Beim Teilen in Instagram „Untertitel“ einschalten – viele schauen ohne Ton.</li>
+      </ul></details>`;
+  const show = () => {
+    const list = reels.filter(r => (!st.t || r.treatment === st.t) && (!st.open || !r.done));
+    $('#sk_n').textContent = `${list.length} ${list.length === 1 ? 'Skript' : 'Skripte'} · ${reels.filter(r => r.done).length} schon gefilmt`;
+    talkCards($('#sk_list'), list, reels, tr.hookStats?.learned, show);
+  };
+  $('#sk_t').onclick = e => { const b = e.target.closest('.chip'); if (!b) return; st.t = b.dataset.t; view.querySelectorAll('#sk_t .chip').forEach(c => c.setAttribute('aria-pressed', c === b)); show(); };
+  $('#sk_open').onchange = e => { st.open = e.target.checked; show(); };
+  show();
 }
 
 async function quickBooking() {
@@ -774,7 +813,7 @@ async function viewAktion() {
       const r = await post('/api/aktionen', {
         title: $('#a_title').value, kind: st.kind, content: st.content, media_id,
         text: { headline: $('#a_head').value, body: $('#a_body').value, pill: $('#a_pill').value },
-        caption: $('#a_caption').value, aiCaption: st.aiCaption, talk: talk ? { id: talk.id, hook: hook?.type, behind: !!$('#a_behind')?.checked } : null, manual: st.content === 'video' && st.music === 'trend',
+        caption: $('#a_caption').value, aiCaption: st.aiCaption, talk: talk ? { id: talk.id, hook: hook?.type, behind: !!$('#a_behind')?.checked } : null, vtext: st.content === 'video' ? ($('#a_vtext').value || '').trim() : '', manual: st.content === 'video' && st.music === 'trend',
         start: $('#a_start').value, end: $('#a_end').value, time: $('#a_time').value, repeat: st.repeat,
       });
       setP(1, 'Fertig!');
@@ -1230,8 +1269,8 @@ async function viewSettings() {
       ${toggle('auto_reply', s.auto_reply !== 'aus', 'Kommentare automatisch beantworten', '2× täglich (12 und 19 Uhr). Kurz, persönlich, in Du-Form – Fragen werden auf den Link in der Bio gelenkt. Kritik und heikle Themen beantwortet die App nicht, du bekommst stattdessen eine Nachricht. Alle Antworten siehst du unter „Kundinnen“.')}`)}
 
     ${group('musik', 'music', 'Musik', `<span class="muted small">${approved.length} von ${TRACKS.length} Titeln freigegeben</span>`, `
-      <p class="muted small" style="margin-top:12px">Eigens für NMY komponiert, frei von fremden Rechten – 10 Titel in 10 verschiedenen Stilen. Die App wählt automatisch einen passenden zum Thema und wechselt ab, damit nicht jedes Reel gleich klingt. Nur freigegebene Titel werden genutzt.</p>
-      ${TRACKS.map(t => `<div style="margin:14px 0"><div class="row between"><span class="small"><b>${t.name}</b><br><span class="muted">${t.mood}</span></span>
+      <p class="muted small" style="margin-top:12px">Eigens für NMY komponiert, frei von fremden Rechten – ${TRACKS.length} Titel: oben Trend-Pop (Disco, Amapiano, Afrobeats, Reggaeton …), darunter ruhigere Stücke. Die App wählt automatisch einen passenden zum Thema und wechselt ab. Nur freigegebene Titel werden genutzt.</p>
+      ${TRACKS.map((t, i) => `${i === 0 ? '<p class="label" style="margin-top:16px">Trend-Pop</p>' : !t.trend && TRACKS[i - 1].trend ? '<p class="label" style="margin-top:22px">Ruhig & elegant</p>' : ''}<div style="margin:14px 0"><div class="row between"><span class="small"><b>${t.name}</b><br><span class="muted">${t.mood}</span></span>
         <label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" data-track="${t.id}" ${approved.includes(t.id) ? 'checked' : ''} style="width:22px;height:22px;accent-color:var(--ink)">freigegeben</label></div>
         <audio controls preload="none" src="/musik/${t.id}.m4a?v=2" style="width:100%;margin-top:6px"></audio></div>`).join('')}
       <p class="muted small">Trend-Musik: beim Video-Upload „Trend-Sound in Instagram“ wählen und den Sound dort selbst aussuchen.</p>`)}
@@ -1273,9 +1312,9 @@ async function viewSettings() {
 }
 
 // ---------------- Router ----------------
-const ROUTES = { heute: viewHeute, start: viewHeute, neu: viewNeu, hochladen: viewUpload, aktion: viewAktion, plan: viewPlan, kundinnen: viewKundinnen, bewertung: viewBewertung, analyse: viewAnalyse, einstellungen: viewSettings };
+const ROUTES = { heute: viewHeute, start: viewHeute, neu: viewNeu, hochladen: viewUpload, aktion: viewAktion, plan: viewPlan, kundinnen: viewKundinnen, bewertung: viewBewertung, analyse: viewAnalyse, einstellungen: viewSettings, skripte: viewSkripte };
 const TAB_OF = { heute: 'heute', start: 'heute', neu: 'neu', hochladen: 'neu', aktion: 'neu', plan: 'plan', kundinnen: 'kundinnen', bewertung: 'kundinnen', analyse: 'analyse' };
-const SUBPAGE = { hochladen: '#neu', aktion: '#neu', bewertung: '#kundinnen', einstellungen: '#heute' };
+const SUBPAGE = { hochladen: '#neu', aktion: '#neu', skripte: '#neu', bewertung: '#kundinnen', einstellungen: '#heute' };
 let lastMain = null;
 async function route() {
   const name = (location.hash.slice(1).split('?')[0]) || 'heute';

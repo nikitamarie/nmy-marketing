@@ -30,6 +30,16 @@ const withTimeout = (p, ms, fallback) => Promise.race([p, new Promise(r => setTi
 // Eigene NMY-Musik (scripts/musik2.py, per Code komponiert, Soundfont FluidR3 GM unter MIT-Lizenz → frei von fremden Rechten)
 // Jeder Titel hat ein eigenes Genre, Tempo und eigene Instrumente, damit die Reels nicht alle gleich klingen.
 export const TRACKS = [
+  // Trend-Pop (scripts/musik3.py) – angelehnt an aktuelle Genres, Melodien komplett eigen
+  { id: 'disco', name: 'Disco', mood: 'Nu-Disco / Funk-Pop · 118 BPM – Gute-Laune-Groove', trend: true },
+  { id: 'funkeln', name: 'Funkeln', mood: 'Future Bass · 150 BPM – großer Reveal-Moment', trend: true },
+  { id: 'fuego', name: 'Fuego', mood: 'Reggaeton / Latin-Pop · 96 BPM – selbstbewusst, für Lippen', trend: true },
+  { id: 'glitzer', name: 'Glitzer', mood: 'UK Garage · 132 BPM – Y2K-Vibe mit Vocal-Chops', trend: true },
+  { id: 'gold', name: 'Gold', mood: 'Amapiano · 113 BPM – entspannt, sehr angesagt', trend: true },
+  { id: 'vibe', name: 'Vibe', mood: 'Afrobeats · 104 BPM – sommerlich, mit Gitarre & Kalimba', trend: true },
+  { id: 'neon', name: 'Neon', mood: '80s-Synthpop · 112 BPM – Retro-Glam', trend: true },
+  { id: 'groove', name: 'Groove', mood: 'Tech House · 125 BPM – treibend, cool', trend: true },
+  // Ruhigere Titel (scripts/musik2.py)
   { id: 'glow', name: 'Glow', mood: 'Soft House · 120 BPM – strahlend, für Ergebnisse' },
   { id: 'kino', name: 'Kino', mood: 'Cinematic Streicher · 84 BPM – großer Vorher/Nachher-Moment' },
   { id: 'seide', name: 'Seide', mood: 'Lo-fi Chillhop · 82 BPM – weich & elegant' },
@@ -42,11 +52,12 @@ export const TRACKS = [
   { id: 'ruhe', name: 'Ruhe', mood: 'Klavier & Streicher · 68 BPM – ruhig & vertrauensvoll' },
 ];
 
-// Mehrere passende Titel pro Thema – die App wechselt ab, damit nicht jedes Reel gleich klingt
+// Mehrere passende Titel pro Thema – Trend-Pop zuerst, die App wechselt ab, damit nicht jedes Reel gleich klingt
 const POOLS = {
-  ba: ['kino', 'glow'], 'lip-blush': ['samt', 'seide'], 'powder-brows': ['morgenlicht', 'glow', 'sonne'],
-  browlifting: ['morgenlicht', 'sonne'], lashlifting: ['sonne', 'seide'], microneedling: ['harfe', 'ruhe'],
-  wissen: ['atelier', 'cafe'], studio: ['cafe', 'ruhe'], vertrauen: ['ruhe', 'harfe'],
+  ba: ['funkeln', 'disco', 'kino', 'glow'], 'lip-blush': ['fuego', 'glitzer', 'samt', 'seide'],
+  'powder-brows': ['disco', 'gold', 'vibe', 'morgenlicht', 'glow'], browlifting: ['groove', 'vibe', 'morgenlicht'],
+  lashlifting: ['neon', 'vibe', 'sonne'], microneedling: ['gold', 'harfe'],
+  wissen: ['atelier', 'gold', 'cafe'], studio: ['vibe', 'cafe', 'ruhe'], vertrauen: ['ruhe', 'harfe'],
 };
 let rot = 0;
 try { rot = Number(localStorage.getItem('nmy_music_rot')) || 0; } catch { /* privates Fenster */ }

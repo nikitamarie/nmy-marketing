@@ -1,4 +1,5 @@
 import { logTalk } from './talkreels.js';
+import { logText } from './frisch.js';
 // Eigene Aktionen: Nikita legt fest, was (Story/Beitrag/Reel), womit (Bild/Video/Text) und wann (einmal oder täglich bis …).
 import { json, err, uid, berlinToUtc, berlinNow, fmtBerlin, getSetting } from './util.js';
 import { insertPost } from './planner.js';
@@ -50,6 +51,7 @@ export async function createAktion(request, env) {
     const base = { id: uid('p_'), aktion_id: id, topic: 'aktion', scheduled_at: at.toISOString(), caption, aiText: !!b.aiCaption, manual };
     if (content === 'video') {
       await insertPost(env, { ...base, kind: kind === 'story' ? 'story' : 'reel', status: 'geplant', video_key: media.r2_key });
+      if (b.vtext) await logText(env, String(b.vtext).slice(0, 120), base.scheduled_at, base.id); // Text im Video → 21-Tage-Regel
     } else if (content === 'bild') {
       await insertPost(env, { ...base, kind: kind === 'story' ? 'story' : 'image',
         job: { format: kind === 'story' ? 'story' : 'post', theme: 'edition', label, slides: [{ type: 'raw', image: 'media:' + media.id }] } });

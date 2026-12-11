@@ -1,10 +1,18 @@
 // Redaktionsplan: macht aus Uploads automatisch Beiträge und füllt freie Sendeplätze.
-import { TREATMENTS, PROCESS, WHY, EVERGREEN_STORIES, EVERGREEN_CAROUSELS, FEED_SLOTS, STORY_TIMES, OWN_TEMPLATES, OWN_STORY_LINES, STUDIO_TEMPLATES, FUNNEL, ANGLES, TREATMENT_MIX, BOOKING_STORIES, STORY_PLAN, TRUST_LABELS, RESULT_LINES, REVIEWS, fallbackCaption } from './brand.js';
+import { TREATMENTS, PROCESS, WHY, EVERGREEN_CAROUSELS, FEED_SLOTS, STORY_TIMES, OWN_TEMPLATES, STUDIO_TEMPLATES, FUNNEL, ANGLES, TREATMENT_MIX, STORY_PLAN, REVIEWS, fallbackCaption } from './brand.js';
+import { RESULT_LINES, SUBS, POST_HOOKS, PROCESS_HEADS, FACTS_HEADS, HEALED_CAPTIONS, WISSEN_STORIES, TRUST_STORIES, REVIEW_HEADS, BOOKING_STORIES, OWN_STORY_LINES, OWN_HOOKS } from './texte.js';
+import { loadFrisch, logText, leadTexts, textsOf, normText } from './frisch.js';
+import { REPOST_FEED, REPOST_REEL } from './texte.js';
 import { uid, berlinDay, berlinToUtc, getSetting, setSetting } from './util.js';
 import { writeCaption as aiCaption, generateCarousel, generateBookingStory } from './gemini.js';
 import { berlinNow } from './util.js';
 
 const FEED_KINDS = "('carousel','reel','image')";
+// 21-Tage-Regel für Sprüche: wird zu Beginn jedes Planungslaufs frisch geladen
+let FR = null;
+const frisch = async env => (FR = await loadFrisch(env));
+const uniq = list => [...new Map(list.map(x => [normText(x), x])).values()];
+const hookPool = tr => uniq([...(POST_HOOKS[tr] || []), ...(TREATMENTS[tr]?.hooks || [])]);
 const pick = (arr, n) => arr[Math.abs(n) % arr.length];
 
 async function takenTimes(env, kinds) {
@@ -81,6 +89,18 @@ async function writeCaption(env, args) {
 export async function insertPost(env, p) {
   // Beiträge enthalten nur Infos & Bilder – Buchung nur sanft in der Caption, nie als eigene Folie
   if (p.kind === 'carousel' && p.job?.slides) p.job.slides = p.job.slides.filter(sl => sl.type !== 'cta');
+  if (FR && p.job?.slides) {
+    // wiederkehrende Folien-Überschriften abwechseln (z. B. „Gut zu wissen“, „So läuft dein Termin ab“)
+    const n = Math.floor(Math.random() * 100);
+    p.job.slides = p.job.slides.map((sl, i) => {
+      if (!i) return sl;
+      if (sl.type === 'facts' && /^gut zu wissen$/i.test(normText(sl.headline))) return { ...sl, headline: FR.soft(FACTS_HEADS, p.scheduled_at, n) };
+      if (sl.type === 'list' && sl.items === PROCESS) return { ...sl, headline: FR.soft(PROCESS_HEADS, p.scheduled_at, n) };
+      if (sl.type === 'beforeafter' && HEALED_CAPTIONS[p.treatment] && (TREATMENTS[p.treatment]?.healed === sl.caption)) return { ...sl, caption: FR.soft(HEALED_CAPTIONS[p.treatment], p.scheduled_at, n) };
+      return sl;
+    });
+    FR.add(textsOf(p.job), p.scheduled_at, p.id);
+  }
   p.manual = p.manual ? 1 : 0;
   let captionJob = null, captionAI = false;
   if (p.caption && typeof p.caption === 'object') {
@@ -114,13 +134,14 @@ async function valuesPost(env, photos, at, setId = null) {
   const t = TREATMENTS['powder-brows'];
   const n = Number(await getSetting(env, 'own_rotation', '0'));
   await setSetting(env, 'own_rotation', n + 1);
-  const tpl = pick(OWN_TEMPLATES, n);
+  let tpl = FR.pick(OWN_TEMPLATES, at, { rot: n, texts: x => [x.hook] });
+  if (!tpl) { const h = FR.pick(OWN_HOOKS, at, { rot: n }); if (!h) return null; tpl = { ...pick(OWN_TEMPLATES, n), hook: h }; }
   const body = tpl.slides.map(sl => (sl.items === 'PROCESS' ? { ...sl, items: PROCESS } : sl));
   const [p1, p2] = photos;
   const slides = [
     { type: 'photo', image: 'media:' + p1.id, headline: tpl.hook, sub: 'Nikita · NMY Cosmetics, Seevetal', pill: 'Swipe' },
     ...body.slice(0, 1),
-    ...(p2 ? [{ type: 'photo', image: 'media:' + p2.id, headline: body[1]?.headline || 'Natürlich statt _gemalt._', sub: '' }] : []),
+    ...(p2 ? [{ type: 'photo', image: 'media:' + p2.id, headline: body[1]?.headline || FR.soft(['Natürlich statt _gemalt._', 'Mit Liebe _zum Detail._', 'Zeit _für dich._', 'Präzision braucht _Ruhe._'], at, n), sub: '' }] : []),
     ...body.slice(p2 ? 2 : 1),
     treatmentSlides({ type: 'cta', from: 'treatment' }, t),
   ];
@@ -133,7 +154,9 @@ async function valuesPost(env, photos, at, setId = null) {
 async function ownStory(env, photo, at) {
   const n = Number(await getSetting(env, 'own_story_rotation', '0'));
   await setSetting(env, 'own_story_rotation', n + 1);
-  const [headline, sub] = pick(OWN_STORY_LINES, n);
+  const line = FR.pick(OWN_STORY_LINES, at, { rot: n, texts: x => x });
+  if (!line) return null; // alle Sprüche in den letzten 3 Wochen schon genutzt → lieber keine Story
+  const [headline, sub] = line;
   await env.DB.prepare('UPDATE media SET used_count = used_count + 1 WHERE id = ?').bind(photo.id).run();
   return insertPost(env, { id: uid('p_'), kind: 'story', topic: 'persoenlich', set_id: photo.set_id || null,
     job: { format: 'story', theme: 'edition', label: photo.role === 'ich' ? 'Nikita · NMY Cosmetics' : 'Homestudio · Seevetal', slides: [{ type: 'photostory', image: 'media:' + photo.id, headline, sub, pill: 'Link in der Bio' }] },
@@ -149,13 +172,15 @@ async function planOwnPhotos(env, setId, media) {
   const rot = async key => { const n = Number(await getSetting(env, key, '0')); await setSetting(env, key, n + 1); return n; };
   if (me.length) {
     const at = await nextFeedSlot(env); reserved.push(at.slice(0, 10));
-    created.push(await valuesPost(env, me.slice(0, 2), at, setId));
+    const id = await valuesPost(env, me.slice(0, 2), at, setId); if (id) created.push(id);
   }
   if (studio.length) {
-    const st = pick(STUDIO_TEMPLATES, await rot('studio_rotation'));
+    const sr = await rot('studio_rotation');
+    const at = await nextFeedSlot(env, reserved);
+    const st = FR.pick(STUDIO_TEMPLATES, at, { rot: sr, texts: x => [x.hook, x.sub] }) || { ...pick(STUDIO_TEMPLATES, sr), hook: FR.soft(OWN_HOOKS, at, sr), sub: '' };
     const slides = [
       { type: 'photo', image: 'media:' + studio[0].id, headline: st.hook, sub: st.sub, pill: 'Swipe' },
-      ...studio.slice(1, 3).map((m, i) => ({ type: 'photo', image: 'media:' + m.id, headline: st.extra[i] })),
+      ...studio.slice(1, 3).map((m, i) => ({ type: 'photo', image: 'media:' + m.id, headline: FR.ok(st.extra[i], at) ? st.extra[i] : '' })),
       { type: 'list', headline: 'Hygiene hat Priorität', items: [
         { title: 'Nur für dich geöffnet', text: 'Einweg-Nadelmodule und Einweg-Pigmentcups – bei jeder Behandlung neu.' },
         { title: 'Saubere Arbeitsfläche', text: 'Desinfektion von Liege, Arbeitsbereich und Tools.' },
@@ -163,14 +188,13 @@ async function planOwnPhotos(env, setId, media) {
       ] },
       cta,
     ];
-    const at = await nextFeedSlot(env, reserved);
     created.push(await insertPost(env, { id: uid('p_'), kind: 'carousel', treatment: 'powder-brows', set_id: setId, topic: 'studio',
       job: { format: 'post', theme: 'edition', label: 'Homestudio Seevetal', slides }, caption: await writeCaption(env, { topic: 'studio', treatment: 'powder-brows', hook: st.hook }), scheduled_at: at }));
   }
   // Stories: bis zu 3 Fotos als „Hinter den Kulissen“
   // eine persönliche Story pro Upload
   const storyPhoto = me[0] || studio[0];
-  if (storyPhoto) created.push(await ownStory(env, storyPhoto, await nextStorySlot(env, null, { displace: true })));
+  if (storyPhoto) { const id = await ownStory(env, storyPhoto, await nextStorySlot(env, null, { displace: true })); if (id) created.push(id); }
   await env.DB.prepare('UPDATE media SET used_count = used_count + 1 WHERE set_id = ?').bind(setId).run();
   return created;
 }
@@ -178,6 +202,7 @@ async function planOwnPhotos(env, setId, media) {
 /** Nach einem Upload: Beiträge aus dem Kundinnen-Set erzeugen */
 export async function planFromSet(env, setId, opts = {}) {
   deferCaptions = true;
+  await frisch(env);
   try { return await planFromSetInner(env, setId, opts); } finally { deferCaptions = false; }
 }
 
@@ -209,13 +234,17 @@ async function planFromSetInner(env, setId, { manual = false, coverText = '', ba
   const video = by('video')[0];
   const n = Number(await getSetting(env, 'rotation', '0'));
   await setSetting(env, 'rotation', n + 1);
-  const hook = pick(t.hooks, n);
+  const tr = TREATMENTS[set.treatment] ? set.treatment : 'powder-brows';
   const created = [];
   const reserved = [];
+  const feedAt = hero || video ? await nextFeedSlot(env) : null;
+  // Spruch fürs Titelbild: frisch (21 Tage) – sonst eine Ergebnis-Zeile, sonst der am längsten ungenutzte
+  const hook = FR.pick(hookPool(tr), feedAt || new Date().toISOString(), { rot: n }) || FR.pick(RESULT_LINES[tr] || [], feedAt, { rot: n }) || FR.soft(hookPool(tr), feedAt, n);
 
   // 1) Feed-Karussell mit Ergebnis
   if (hero) {
-    const slides = [{ type: 'photo', image: 'media:' + hero.id, headline: hook, sub: t.sub, pill: 'Swipe' }];
+    const sub = FR.pick(SUBS[tr] || [], feedAt, { rot: n }) || '';
+    const slides = [{ type: 'photo', image: 'media:' + hero.id, headline: hook, sub, pill: 'Swipe' }];
     if (before && after) {
       slides.push({ type: 'beforeafter', before: 'media:' + before.id, after: 'media:' + after.id,
         beforeLabel: 'Vorher', afterLabel: healed ? 'Abgeheilt' : 'Direkt danach', caption: healed ? 'Das **abgeheilte Ergebnis** – weich und natürlich.' : t.healed });
@@ -223,28 +252,32 @@ async function planFromSetInner(env, setId, { manual = false, coverText = '', ba
     slides.push({ type: 'list', headline: 'So läuft dein Termin ab', items: PROCESS });
     if (t.facts.length) slides.push({ type: 'facts', headline: 'Gut zu wissen', items: t.facts, note: t.factNote });
     slides.push(treatmentSlides({ type: 'cta', from: 'treatment' }, t));
-    const at = await nextFeedSlot(env);
+    const at = feedAt;
     reserved.push(at.slice(0, 10));
     const caption = await writeCaption(env, { topic: 'ergebnis', treatment: set.treatment, hook, note: set.note, hasBeforeAfter: !!(before && after), healed: !!healed });
     created.push(await insertPost(env, { id: uid('p_'), kind: 'carousel', treatment: set.treatment, set_id: setId, topic: 'ergebnis',
       job: { format: 'post', theme: 'edition', label: t.label, slides }, caption, scheduled_at: at }));
 
-    // 2) Story mit Ergebnis (am selben oder nächsten Tag)
-    created.push(await insertPost(env, { id: uid('p_'), kind: 'story', treatment: set.treatment, set_id: setId, topic: 'ergebnis',
-      job: { format: 'story', theme: 'edition', label: `${t.label} · Seevetal`, slides: [{ type: 'photostory', image: 'media:' + hero.id, headline: hook, sub: t.sub, pill: 'Link in der Bio' }] },
-      scheduled_at: await nextStorySlot(env, null, { displace: true }) }));
+    // 2) Story mit Ergebnis (am selben oder nächsten Tag) – mit eigenem, anderem Spruch
+    const sAt = await nextStorySlot(env, null, { displace: true });
+    const sHead = FR.pick(RESULT_LINES[tr] || [], sAt, { rot: n + 1 });
+    if (sHead) created.push(await insertPost(env, { id: uid('p_'), kind: 'story', treatment: set.treatment, set_id: setId, topic: 'ergebnis',
+      job: { format: 'story', theme: 'edition', label: `${t.label} · Seevetal`, slides: [{ type: 'photostory', image: 'media:' + hero.id, headline: sHead, sub: FR.pick(SUBS[tr] || [], sAt, { rot: n + 3 }) || '', pill: 'Link in der Bio' }] },
+      scheduled_at: sAt }));
   }
 
   // 3) Reel aus dem Video (Original-Ton, Caption mit Hook)
   if (video) {
-    const at = await nextFeedSlot(env, reserved);
+    const at = hero ? await nextFeedSlot(env, reserved) : feedAt;
     const caption = await writeCaption(env, { topic: 'reel', treatment: set.treatment, hook, note: set.note });
     // Startbild (Titelbild) im Edition-Look, falls ein Standbild mitgeschickt wurde
     const cover = by('cover')[0];
     const coverJob = cover ? { format: 'story', theme: 'edition', label: t.label,
-      slides: [{ type: 'reelcover', image: 'media:' + cover.id, headline: coverText || hook, sub: ba ? 'Vorher → Nachher' : '' }] } : null;
-    created.push(await insertPost(env, { id: uid('p_'), kind: 'reel', status: cover ? 'render' : 'geplant', treatment: set.treatment, set_id: setId, topic: 'reel',
-      video_key: video.r2_key, caption, scheduled_at: at, manual, job: coverJob }));
+      slides: [{ type: 'reelcover', image: 'media:' + cover.id, headline: coverText || (hero ? FR.pick(hookPool(tr), at, { rot: n + 5 }) || '' : hook), sub: ba ? 'Vorher → Nachher' : '' }] } : null;
+    const reelId = await insertPost(env, { id: uid('p_'), kind: 'reel', status: cover ? 'render' : 'geplant', treatment: set.treatment, set_id: setId, topic: 'reel',
+      video_key: video.r2_key, caption, scheduled_at: at, manual, job: coverJob });
+    created.push(reelId);
+    if (coverText) await logText(env, coverText, at, reelId); // Text im Video zählt auch für die 21-Tage-Regel
     // Videos bis 60 Sek. laufen zusätzlich als Story-Video
     if (video.duration == null || video.duration <= 60) {
       created.push(await insertPost(env, { id: uid('p_'), kind: 'story', status: 'geplant', treatment: set.treatment, set_id: setId, topic: 'video',
@@ -287,6 +320,8 @@ const FALLBACK_TOPIC = { reichweite: ['wissen'], vertrauen: ['vertrauen', 'heilu
 /** Täglich: nächste 7 Tage auffüllen – Mo Reichweite, Mi Vertrauen, Fr Buchung; Stories: morgens Mehrwert, abends Buchung */
 export async function autofill(env) {
   let made = 0;
+  await frisch(env);
+  const inWindow = () => [...new Set(FR.e.filter(x => Math.abs(x.t - Date.now()) < 30 * 864e5).map(x => x.n))];
   const scores = await angleScores(env);
   const { results: recent } = await env.DB.prepare("SELECT job_json FROM posts WHERE kind = 'carousel' ORDER BY created_at DESC LIMIT 12").all();
   const recentJobs = recent.map(r => JSON.parse(r.job_json || '{}'));
@@ -306,7 +341,9 @@ export async function autofill(env) {
     const t = TREATMENTS[treatment];
     const angle = chooseAngle(stage, scores, recentAngles);
     if (i) await new Promise(r => setTimeout(r, 7000)); // Gratis-Kontingent schonen
-    const ai = await generateCarousel(env, { treatment, stage, angle, learnings, recentHooks });
+    const ai0 = await generateCarousel(env, { treatment, stage, angle, learnings, recentHooks: [...recentHooks, ...inWindow()].slice(0, 45) });
+    const ai = ai0 && FR.ok(ai0.hook, at) ? ai0 : null; // KI-Hook schon in den letzten/nächsten 3 Wochen? → Vorlage
+    if (ai && !FR.ok(ai.sub, at)) ai.sub = '';
     let slides, label, hook, aiText = false;
     if (ai) {
       aiText = true;
@@ -317,9 +354,10 @@ export async function autofill(env) {
       slides.push(treatmentSlides({ type: 'cta', from: 'treatment' }, t));
     } else {
       // Ersatz-Vorlage: passend zum Wochenziel, aber keine, die kürzlich lief
-      const fresh = EVERGREEN_CAROUSELS.filter(c => !recentHooks.includes(String(c.slides[0].headline).replace(/_/g, '')));
+      const fresh = EVERGREEN_CAROUSELS.filter(c => FR.allOk(leadTexts(c), at));
       const pool = fresh.filter(c => FALLBACK_TOPIC[stage].includes(c.topic));
-      const tpl = pick(pool.length ? pool : fresh.length ? fresh : EVERGREEN_CAROUSELS, n);
+      if (!fresh.length) continue; // alle Vorlagen in den letzten 3 Wochen genutzt → morgen neuer KI-Versuch
+      const tpl = pick(pool.length ? pool : fresh, n);
       slides = tpl.slides.map(s => treatmentSlides(s, TREATMENTS[tpl.treatment]));
       label = tpl.label; hook = slides[0].headline;
     }
@@ -328,7 +366,7 @@ export async function autofill(env) {
     const mixN = Number(await getSetting(env, 'feed_mix', '0')); await setSetting(env, 'feed_mix', mixN + 1);
     if (FEED_MIX[mixN % FEED_MIX.length] && slides[0]?.type === 'cover') {
       const ph = stage === 'vertrauen' ? await portraitPhoto(env, at) : await resultPhoto(env, at, treatment);
-      if (ph) slides[0] = { type: 'photo', image: 'media:' + ph.id, headline: slides[0].headline, sub: slides[0].sub || '', pill: 'Swipe' };
+      if (ph) slides[0] = { type: 'photo', image: 'media:' + ph.id, headline: slides[0].headline, sub: slides[0].sub || FR.pick(SUBS[treatment] || [], at, { rot: n }) || '', pill: 'Swipe' };
     }
     recentHooks.unshift(String(hook).replace(/_/g, '')); recentAngles.unshift(angle);
     const caption = await writeCaption(env, { topic: stage, angle, treatment, hook });
@@ -342,11 +380,11 @@ export async function autofill(env) {
   const { results: rs } = await env.DB.prepare("SELECT job_json FROM posts WHERE kind = 'story' ORDER BY created_at DESC LIMIT 12").all();
   const recentStory = rs.map(r => JSON.parse(r.job_json || '{}').slides?.[0]?.headline).filter(Boolean);
   const rot = async key => { const n = Number(await getSetting(env, key, '0')); await setSetting(env, key, n + 1); return n; };
-  const wissen = EVERGREEN_STORIES.filter(x => !TRUST_LABELS.includes(x.label));
-  const vertrauen = EVERGREEN_STORIES.filter(x => TRUST_LABELS.includes(x.label));
-  let gemini = 0;
+  const wissen = WISSEN_STORIES, vertrauen = TRUST_STORIES;
+  const sv = x => [x.headline, x.body];
+  let gemini = 0, earliest = null;
   for (let i = 0; i < 40; i++) {
-    const at = await nextStorySlot(env);
+    const at = await nextStorySlot(env, earliest);
     if (!at || new Date(at) - Date.now() > 7 * 864e5) break;
     const t = berlinNow(new Date(at));
     let role = STORY_PLAN[`${String(t.hh).padStart(2, '0')}:${String(t.mm).padStart(2, '0')}`] || 'wissen';
@@ -354,8 +392,9 @@ export async function autofill(env) {
     if (role === 'ergebnis') {
       job = await resultStoryJob(env, at, await rot('story_ergebnis'));
       if (!job) { // keine Ergebnis-Fotos frei → Foto von Nikita/Studio mit Vertrauens-Text, sonst Text
-        const ph = await portraitPhoto(env, at), v = pick(vertrauen, await rot('story_vertrauen'));
-        job = ph ? photoStory(v, ph.id) : textStory(v);
+        const v = FR.pick(vertrauen, at, { rot: await rot('story_vertrauen'), texts: sv });
+        const ph = v && await portraitPhoto(env, at);
+        job = v ? (ph ? photoStory(v, ph.id) : textStory(v)) : null;
       }
     }
     // sanft statt aggressiv: Buchungsaufruf nur jeden zweiten Abend, sonst echtes Ergebnis
@@ -364,16 +403,23 @@ export async function autofill(env) {
       const n = await rot('booking_story');
       let s = null;
       let bt = pick(TREATMENT_MIX, n);
-      if (gemini < 7) { if (gemini++) await new Promise(r => setTimeout(r, 7000)); s = await generateBookingStory(env, { treatment: bt, recent: recentStory }); }
-      if (s) aiText = true; else { s = pick(BOOKING_STORIES, n); bt = BOOKING_TREATMENT[s.label] || null; }
-      job = (await resultStoryJob(env, at, n, s.headline, bt)) || textStory(s, 'Link in der Bio'); // Foto passt immer zur Behandlung im Text // Buchungsaufruf mit echtem Ergebnis-Foto
+      if (gemini < 7) { if (gemini++) await new Promise(r => setTimeout(r, 7000)); s = await generateBookingStory(env, { treatment: bt, recent: [...recentStory, ...inWindow()].slice(0, 45) }); }
+      if (s && FR.allOk(sv(s), at)) { aiText = true; FR.add(sv(s), at); }
+      else { s = FR.pick(BOOKING_STORIES, at, { rot: n, texts: sv }); bt = s ? BOOKING_TREATMENT[s.label] || null : null; }
+      job = s ? (await resultStoryJob(env, at, n, s.headline, bt)) || textStory(s, 'Link in der Bio') : null; // Foto passt immer zur Behandlung im Text
     }
     if (role === 'vertrauen') {
       const n = await rot('story_vertrauen');
-      if (n % 2 === 0) job = textStory(await reviewStory(env, n / 2));
-      else { const v = pick(vertrauen, (n - 1) / 2), ph = await portraitPhoto(env, at); job = ph ? photoStory(v, ph.id) : textStory(v); }
+      const rv = n % 2 === 0 ? await reviewStory(env, n / 2, at) : null;
+      if (rv) job = textStory(rv);
+      else {
+        const v = FR.pick(vertrauen, at, { rot: Math.floor(n / 2), texts: sv });
+        const ph = v && await portraitPhoto(env, at);
+        job = v ? (ph ? photoStory(v, ph.id) : textStory(v)) : null;
+      }
     }
-    if (role === 'wissen') job = textStory(pick(wissen, await rot('evergreen_story')));
+    if (role === 'wissen') { const w = FR.pick(wissen, at, { rot: await rot('evergreen_story'), texts: sv }); job = w ? textStory(w) : null; }
+    if (!job) { earliest = new Date(at).getTime() + 6e4; continue; } // kein frischer Spruch → Platz bleibt frei (keine Wiederholung)
     recentStory.unshift(job.slides[0].headline);
     await insertPost(env, { id: uid('p_'), kind: 'story', topic: role, aiText, job, scheduled_at: at });
     made++;
@@ -384,13 +430,16 @@ export async function autofill(env) {
 const textStory = (s, pill = '') => ({ format: 'story', theme: 'edition', label: s.label, slides: [{ type: 'story', headline: s.headline, body: s.body, pill } ] });
 
 /** Echte Kundenstimme – unverändert (Google-Bewertungen aus der App, sonst Stimmen von der Website) */
-async function reviewStory(env, n) {
+async function reviewStory(env, n, at) {
   let G = {}; try { G = JSON.parse((await getSetting(env, 'google_reviews')) || '{}'); } catch { G = {}; }
   const google = (G.reviews || []).filter(r => r.text && r.text.length <= 230).map(r => ({ text: r.text, who: `${r.name || 'Kundin'} · Google-Bewertung` }));
   const pool = google.length ? google : REVIEWS.map(text => ({ text, who: 'Kundenstimme' }));
-  const r = pick(pool, n);
-  const heads = ['Das sagen _Kundinnen._', 'In ihren _Worten._', 'Ehrlich _gesagt._', 'Echtes _Feedback._'];
-  return { label: 'Kundenstimme', headline: pick(heads, n), body: `„${r.text}“\n– ${r.who}` };
+  const body = r => `„${r.text}“\n– ${r.who}`;
+  const r = FR.pick(pool, at, { rot: n, texts: x => [body(x)] });
+  if (!r) return null; // jede Bewertung höchstens alle 3 Wochen
+  const head = FR.pick(REVIEW_HEADS, at, { rot: n });
+  if (!head) return null;
+  return { label: 'Kundenstimme', headline: head, body: body(r) };
 }
 
 const LABEL_TO_TREATMENT = { 'Lip Blush': 'lip-blush', 'Powder Brows': 'powder-brows', Lashlifting: 'lashlifting', Browlifting: 'browlifting', Microneedling: 'microneedling' };
@@ -434,8 +483,66 @@ async function resultStoryJob(env, at, n, headline = null, treatment = null) {
   if (!m || (headline && treatment && m.treatment !== treatment)) return null; // kein passendes Foto → lieber Text
   const t = TREATMENTS[m.treatment];
   const tag = { danach: 'Direkt danach', abgeheilt: 'Abgeheilt', ergebnis: 'Ergebnis' }[m.role] || 'Ergebnis';
+  const head = headline || FR.pick(RESULT_LINES[m.treatment] || [], at, { rot: n });
+  if (!head) return null;
   return { format: 'story', theme: 'edition', label: 'Echte Ergebnisse',
-    slides: [{ type: 'resultstory', image: 'media:' + m.id, headline: headline || pick(RESULT_LINES[m.treatment] || [t.sub], n), tag: `${tag} · ${t.label}`, pill: 'Link in der Bio' }] };
+    slides: [{ type: 'resultstory', image: 'media:' + m.id, headline: head, tag: `${tag} · ${t.label}`, pill: 'Link in der Bio' }] };
+}
+
+/** Schon geplante Beiträge prüfen: Taucht ein Spruch innerhalb von 21 Tagen doppelt auf, bekommt der spätere einen neuen.
+ *  Fest bleiben: Veröffentlichtes, Reels (Text steckt im Video) und deine eigenen Aktionen. Ohne frischen Ersatz entfällt eine Story. */
+export async function entdoppeln(env) {
+  const since = new Date(Date.now() - 22 * 864e5).toISOString();
+  const { results } = await env.DB.prepare(`SELECT id, kind, status, topic, treatment, aktion_id, scheduled_at, job_json, assets_json FROM posts
+    WHERE scheduled_at >= ? AND status NOT IN ('fehler') AND job_json IS NOT NULL ORDER BY scheduled_at`).bind(since).all();
+  const editable = r => ['render', 'geplant', 'bereit', 'pausiert'].includes(r.status) && !r.aktion_id && r.kind !== 'reel';
+  const ids = new Set(results.filter(editable).map(r => r.id));
+  await frisch(env);
+  const done = new Set();
+  // Prüfen: nur gegen Festes + bereits geprüfte (frühere) Beiträge → der spätere bekommt den neuen Spruch.
+  // Ersatz wählen: gegen alles (auch spätere Beiträge), damit keine neue Dopplung entsteht.
+  const checkOk = (texts, at, id) => { FR.only = x => !ids.has(x.id) || done.has(x.id); FR.skipId = id; const ok = FR.allOk(texts, at); FR.only = null; return ok; };
+  const labelTr = Object.fromEntries(Object.entries(TREATMENTS).map(([k, t]) => [t.label, k]));
+  const sv = x => [x.headline, x.body];
+  let changed = 0, removed = 0;
+  for (const r of results.filter(editable)) {
+    const job = JSON.parse(r.job_json); const s0 = job.slides?.[0]; const at = r.scheduled_at;
+    FR.skipId = null;
+    if (!s0 || checkOk(leadTexts(job), at, r.id)) { done.add(r.id); continue; }
+    FR.skipId = r.id; FR.e = FR.e.filter(e => e.id !== r.id); // eigene alte Texte zählen beim Ersatz nicht
+    done.add(r.id);
+    const rot = Math.floor(Math.random() * 50);
+    const tr = r.treatment || labelTr[String(s0.tag || '').split(' · ').pop()] || labelTr[String(job.label || '').split(' · ')[0]] || null;
+    let ns = null, label = job.label;
+    if (r.topic === 'repost') { const h = FR.pick(s0.reel ? REPOST_REEL : REPOST_FEED, at, { rot }); if (h) ns = { ...s0, headline: h }; }
+    else if (s0.type === 'resultstory') { const h = tr && FR.pick(RESULT_LINES[tr] || [], at, { rot }); if (h) ns = { ...s0, headline: h }; }
+    else if (s0.type === 'photostory') {
+      if (r.topic === 'persoenlich') { const l = FR.pick(OWN_STORY_LINES, at, { rot, texts: x => x }); if (l) ns = { ...s0, headline: l[0], sub: l[1] }; }
+      else if (tr && r.topic === 'ergebnis') { const h = FR.pick(RESULT_LINES[tr] || [], at, { rot }); if (h) ns = { ...s0, headline: h, sub: FR.pick(SUBS[tr] || [], at, { rot }) || '' }; }
+      else { const v = FR.pick(TRUST_STORIES, at, { rot, texts: sv }); if (v) { ns = { ...s0, headline: v.headline, sub: v.body }; label = v.label; } }
+    } else if (s0.type === 'story') {
+      const pool = r.topic === 'wissen' ? WISSEN_STORIES : r.topic === 'buchung' ? BOOKING_STORIES : TRUST_STORIES;
+      if (job.label === 'Kundenstimme' && FR.ok(s0.body, at)) { const h = FR.pick(REVIEW_HEADS, at, { rot }); if (h) ns = { ...s0, headline: h }; }
+      if (!ns) { const v = FR.pick(pool, at, { rot, texts: sv }); if (v) { ns = { ...s0, headline: v.headline, body: v.body }; label = v.label; } }
+    } else if (s0.type === 'cover' || s0.type === 'photo') {
+      const own = ['werte', 'studio'].includes(r.topic);
+      const h = FR.ok(s0.headline, at) ? s0.headline : own ? FR.pick(OWN_HOOKS, at, { rot }) : FR.pick(hookPool(tr || 'powder-brows'), at, { rot }) || FR.pick(RESULT_LINES[tr || 'powder-brows'], at, { rot });
+      if (h) ns = { ...s0, headline: h, sub: s0.sub && FR.ok(s0.sub, at) ? s0.sub : own ? '' : FR.pick(SUBS[tr || 'powder-brows'] || [], at, { rot }) || '' };
+    }
+    const keys = JSON.parse(r.assets_json || '[]');
+    if (ns) {
+      const nj = { ...job, label, slides: [ns, ...job.slides.slice(1)] };
+      await env.DB.prepare("UPDATE posts SET job_json = ?, status = 'render', assets_json = NULL, error = NULL WHERE id = ?").bind(JSON.stringify(nj), r.id).run();
+      if (keys.length) await env.MEDIA.delete(keys).catch(() => {});
+      FR.add(textsOf(nj), at, r.id); changed++;
+    } else if (r.kind === 'story') {
+      await env.DB.prepare('DELETE FROM posts WHERE id = ?').bind(r.id).run();
+      if (keys.length) await env.MEDIA.delete(keys).catch(() => {});
+      removed++;
+    } else FR.add(textsOf(job), at, r.id);
+  }
+  FR.skipId = null;
+  return { changed, removed };
 }
 
 export { fallbackCaption };

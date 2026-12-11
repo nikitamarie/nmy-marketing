@@ -3,6 +3,8 @@
 // dafür gibt es in der App zusätzlich „Mit Link-Sticker teilen“ (öffnet den Beitrag in Instagram).
 import { json, err, uid, getSetting, berlinDay, berlinToUtc } from './util.js';
 import { insertPost, nextStorySlot } from './planner.js';
+import { loadFrisch } from './frisch.js';
+import { REPOST_FEED, REPOST_REEL } from './texte.js';
 
 const firstLine = c => String(c || '').split('\n').map(l => l.trim()).find(l => l && !l.startsWith('#')) || '';
 const isReelOf = (post, ig) => post?.kind === 'reel' || /REELS|VIDEO/.test(ig?.product_type || ig?.media_type || '');
@@ -26,7 +28,7 @@ async function sourceFor(env, igMediaId) {
   const isReel = post?.kind === 'reel' || /REELS|VIDEO/.test(ig?.product_type || ig?.media_type || '');
   // Steht der Hook schon im Bild (von der App gestaltet), darunter nur kurzer Hinweis statt Wiederholung
   const textInImage = !!keys[0] && job?.slides?.[0] && ['cover', 'photo'].includes(job.slides[0].type);
-  return { image, hook: textInImage ? (isReelOf(post, ig) ? 'Neues _Reel_ ist online.' : 'Neuer Beitrag ist _online._') : short(hook, 70), isReel, ai_text: post?.ai_text || 0, ai_image: post?.ai_image || 0, permalink: post?.ig_permalink || ig?.permalink };
+  return { image, hook: textInImage ? '' : short(hook, 70), isReel, ai_text: post?.ai_text || 0, ai_image: post?.ai_image || 0, permalink: post?.ig_permalink || ig?.permalink };
 }
 
 export async function createRepost(env, igMediaId, when = 'spaeter') {
@@ -36,6 +38,10 @@ export async function createRepost(env, igMediaId, when = 'spaeter') {
   if (when === 'jetzt') at = new Date(Date.now() + 2 * 6e4).toISOString();
   else if (when === 'morgen') { const d = berlinDay(1); at = berlinToUtc(d.y, d.m, d.d, '14:00').toISOString(); } // eigener Platz am Folgetag
   else at = await nextStorySlot(env, null, { displace: true });
+  // 21-Tage-Regel: wechselnder „Neu im Feed“-Spruch, nie zweimal innerhalb von 3 Wochen
+  const fr = await loadFrisch(env);
+  const pool = src.isReel ? REPOST_REEL : REPOST_FEED;
+  if (!src.hook || !fr.ok(src.hook, at)) src.hook = fr.pick(pool, at, { rot: Math.floor(Math.random() * pool.length) }) || (src.isReel ? 'Neues _Reel._' : 'Neu im _Feed._');
   const id = uid('p_');
   await insertPost(env, {
     id, kind: 'story', topic: 'repost', repost_of: igMediaId, scheduled_at: at, aiText: !!src.ai_text, aiImage: !!src.ai_image,

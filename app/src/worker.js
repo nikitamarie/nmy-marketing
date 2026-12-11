@@ -3,7 +3,7 @@ import { talkReelList, hookStats } from './talkreels.js';
 import { json, err, getSetting, setSetting, getSettings, randomToken, berlinNow, fmtBerlin } from './util.js';
 import { isAuthed, login, logout, changePassword } from './auth.js';
 import { createSet, uploadPhoto, mpuStart, mpuPart, mpuComplete, deleteSet, listSets, serveFile, serveSigned, storageUsed, cleanup, STORAGE_LIMIT } from './media.js';
-import { planFromSet, autofill, improveCaptions } from './planner.js';
+import { planFromSet, autofill, improveCaptions, entdoppeln } from './planner.js';
 import { renderPending } from './render.js';
 import { oauthStart, oauthCallback, publishDue, syncInsights, syncAudience, refreshTokenIfNeeded, saveManualToken, status as igStatus } from './instagram.js';
 import { bioGo } from './bio.js';
@@ -12,6 +12,8 @@ import { bioPageV3 } from './biopage3.js';
 import siteHtml from './gen/site.html'; // gebaut aus site/ (npm run build), Vorschau unter /b/neu
 import { ingestBookings, pullNotifications, addBooking, deleteBooking, stats, runAnalysis, runTrends, runFilmIdeas } from './analytics.js';
 import { TREATMENTS, VIDEO_HOOKS } from './brand.js';
+import { VIDEO_HOOKS_EXTRA, POST_HOOKS } from './texte.js';
+import { loadFrisch, normText } from './frisch.js';
 import { appsScript } from './appsscript.js';
 import { serveStatic } from './static.js';
 import { createAktion, listAktionen, endAktion, suggest as suggestAktion } from './aktionen.js';
@@ -117,13 +119,14 @@ async function api(request, env, ctx, url) {
   if (p === '/api/password' && m === 'POST') return changePassword(request, env);
   if (p === '/api/me') {
     if ((await getSetting(env, 'origin')) !== url.origin) await setSetting(env, 'origin', url.origin); // für Cron-Jobs
-    let used = []; try { used = JSON.parse(await getSetting(env, 'video_texts_used', '[]')); } catch { used = []; }
-    const norm = h => h.replace(/_/g, '').trim().toLowerCase();
+    // Vorschläge für den Text im Video: nur Sprüche, die in den letzten/nächsten 21 Tagen nirgends stehen
+    const fr = await loadFrisch(env);
+    const soon = Date.now() + 2 * 864e5;
     const mix = list => list.map(h => [Math.random(), h]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
     const hooksFor = k => {
-      const all = [...new Map([...(VIDEO_HOOKS[k] || []), ...(TREATMENTS[k].hooks || [])].map(h => [norm(h), h])).values()];
-      const fresh = all.filter(h => !used.includes(norm(h))), old = all.filter(h => used.includes(norm(h)));
-      return [...mix(fresh), ...old.sort((a, b) => used.indexOf(norm(b)) - used.indexOf(norm(a)))];
+      const all = [...new Map([...(VIDEO_HOOKS[k] || []), ...(VIDEO_HOOKS_EXTRA[k] || []), ...(POST_HOOKS[k] || []), ...(TREATMENTS[k].hooks || [])]
+        .map(h => h.replace(/_/g, '')).map(h => [normText(h), h])).values()];
+      return mix(all.filter(h => fr.ok(h, Date.now()) && fr.ok(h, soon)));
     };
     return json({ ok: true, treatments: Object.fromEntries(Object.entries(TREATMENTS).map(([k, t]) => [k, t.label])), hooks: Object.fromEntries(Object.keys(TREATMENTS).map(k => [k, hooksFor(k)])) });
   }
@@ -260,10 +263,11 @@ export default {
       await setSetting(env, 'force_autofill', null);
       steps.push(['auffüllen (sofort)', () => autofill(env)]);
     }
+    if (await getSetting(env, 'force_entdoppeln')) { await setSetting(env, 'force_entdoppeln', null); steps.push(['sprüche entdoppeln (sofort)', async () => setSetting(env, 'entdoppeln_last', JSON.stringify({ at: new Date().toISOString(), ...(await entdoppeln(env)) }))]); }
     if (await getSetting(env, 'force_audience')) { await setSetting(env, 'force_audience', null); steps.push(['zielgruppe (sofort)', () => syncAudience(env)]); }
     // einmal täglich um ca. 6 Uhr: Plan auffüllen, Kennzahlen holen, Token erneuern
     if (now.hh === 6 && now.mm < 15) {
-      steps.push(['aufräumen', () => cleanup(env)], ['auffüllen', () => autofill(env)], ['kennzahlen', () => syncInsights(env)], ['zielgruppe', () => syncAudience(env)], ['token', () => refreshTokenIfNeeded(env)]);
+      steps.push(['aufräumen', () => cleanup(env)], ['sprüche entdoppeln', () => entdoppeln(env)], ['auffüllen', () => autofill(env)], ['kennzahlen', () => syncInsights(env)], ['zielgruppe', () => syncAudience(env)], ['token', () => refreshTokenIfNeeded(env)]);
       if (now.dow === 1) steps.push(['trends', () => runTrends(env)]);
       if (now.dow === 2) steps.push(['filmideen', () => runFilmIdeas(env)]); // eigener Tag: montags zu viele Anfragen in einem Durchlauf
       if (now.dow === 0) steps.push(['analyse', () => runAnalysis(env)]);
