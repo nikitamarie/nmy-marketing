@@ -135,8 +135,11 @@ async function createContainer(env, origin, post) {
   const me = await getSetting(env, 'ig_user_id');
   const keys = JSON.parse(post.assets_json || '[]');
   const urlOf = k => signedUrl(env, origin, k);
-  // KI-Kennzeichnung (Instagram-Label „KI-Info“), sobald KI für Text oder Bild genutzt wurde
-  const ai = post.ai_text || post.ai_image ? { is_ai_generated: 'true' } : {};
+  // Keine KI-Kennzeichnung: Alle Fotos und Videos sind echt (nur geschnitten, Licht/Schärfe, Text, Musik).
+  // KI-Texte (Caption/Folien) und dezente Bearbeitung brauchen laut EU-KI-Verordnung Art. 50 und Meta-Regeln kein Label.
+  // Ein falsches „KI-Info“-Label würde echte Ergebnisse unglaubwürdig machen. ai_text/ai_image bleiben nur als interne Doku.
+  // Falls die App je KI-erzeugte, fotorealistische Bilder/Videos nutzt, MUSS hier wieder { is_ai_generated: 'true' } gesetzt werden.
+  const ai = {};
   const caption = post.caption || '';
   const alt = ALT[post.treatment] || 'Permanent Make-up bei NMY Cosmetics in Seevetal';
   // Bildbeschreibung (Alt-Text) hilft der Instagram-Suche; falls nicht unterstützt, ohne erneut versuchen
@@ -166,7 +169,6 @@ async function createContainer(env, origin, post) {
   if (keys.length === 1) return create({ image_url: await urlOf(keys[0]), caption, alt_text: alt, ...ai });
   const children = [];
   for (const k of keys.slice(0, 10)) children.push(await create({ image_url: await urlOf(k), is_carousel_item: 'true', alt_text: alt }));
-  // Bei Karussells gehört das KI-Label nur an den Karussell-Container
   return create({ media_type: 'CAROUSEL', children: children.join(','), caption, ...ai });
 }
 

@@ -1061,7 +1061,7 @@ function postCard(p) {
            <li>Optional: Link-Sticker „Termin buchen“ mit dem Link aus deiner Bio.</li>` : `<li>„In Instagram öffnen“ → Reel wählen. Die Caption ist schon kopiert.</li>
            ${p.assets[0] ? '<li>Titelbild: „Startbild speichern“ und in Instagram unter „Titelbild bearbeiten“ auswählen.</li>' : ''}
            <li>Musik wählen: ✅ Meta Sound Collection / ruhige Instrumentals ohne bekannten Interpreten · ❌ keine Chart-Hits, kein „Originalton“ anderer Accounts.</li>
-           <li>Caption einfügen.${p.ai ? ' <b>Wichtig: unter „Erweiterte Einstellungen“ den Haken „Mit KI erstellt“ setzen.</b>' : ''}</li>`}
+           <li>Caption einfügen. Den Haken „KI-Label“ <b>nicht</b> setzen – deine Fotos und Videos sind echt.</li>`}
            <li>Posten und hier „Ist online ✓“ tippen.</li></ol>
            <p class="muted small" style="margin-top:6px">Das Video mit diesem Sound nur auf Instagram nutzen (nicht TikTok/Website).</p></div>`
       : `<button class="btn sm" data-act="jetzt">Jetzt posten</button>
